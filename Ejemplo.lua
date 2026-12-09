@@ -7,11 +7,11 @@ local Window = Stux:CreateWindow({
 	Icon = "rocket",                    -- cualquier nombre de Icons.lua
 	Theme = "Midnight",                 -- Midnight | Ocean | Rose | Emerald | Light
 	Folder = "StuxHub",                 -- carpeta para configs
-	ToggleKey = Enum.KeyCode.RightShift,
-	Blur = true,                        -- desenfoque de fondo (efecto cristal)
+	ToggleKey = Enum.KeyCode.RightControl,
+	Transparency = 0,                   -- 0 a 0.6: mas transparencia en la ventana
 })
 
-Stux:Notify({ Title = "Stux cargado", Content = "Pulsa RightShift para ocultar o mostrar.", Icon = "bell", Duration = 5 })
+Stux:Notify({ Title = "Stux cargado", Content = "Pulsa RightControl para ocultar o mostrar.", Icon = "bell", Duration = 5 })
 
 -------------------------------------------------- Principal
 local Main = Window:Tab({ Title = "Principal", Icon = "house", Desc = "Funciones básicas" })

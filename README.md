@@ -1,7 +1,7 @@
 # Stux UI
 
-Librería de interfaz para Roblox con diseño glass: ventana translúcida con desenfoque del fondo, sidebar con
-pestañas, buscador, burbuja al minimizar, notificaciones, 5 temas y guardado de configuraciones.
+Librería de interfaz para Roblox con diseño glass: ventana translúcida (sin blur), sidebar con
+pestañas, buscador, burbuja al minimizar, notificaciones, 11 temas y guardado de configuraciones.
 Todos los iconos son [Lucide](https://lucide.dev) (sin emojis).
 
 ## Cargar
@@ -68,21 +68,40 @@ Window:Minimize() / Window:Open() / Window:Toggle() / Window:Destroy()
 
 ## Cristal (glass)
 
-La ventana es translúcida y desenfoca lo que hay detrás (un `BlurEffect` en `Lighting` que se quita al
-cerrar o destruir la ventana).
+Solo la ventana principal es translúcida (sin blur). Paneles, notificaciones y steal bar son casi opacos.
+`Transparency` (0 a 0.6) suma transparencia a la ventana.
 
 ```lua
-Stux:CreateWindow({ Title = "Mi Hub", Blur = true, BlurSize = 16 })  -- Blur = false lo desactiva
+Stux:CreateWindow({ Title = "Mi Hub", Transparency = 0.1 })
 ```
 
 ## Temas
 
-`Midnight`, `Ocean`, `Rose`, `Emerald`, `Light`.
+`Stux` (por defecto), `Zelqyn`, `Soul`, `Jupiter`, `Serty`, `Midnight`, `Ocean`, `Rose`, `Emerald`, `Light` y `Custom`.
 
 ```lua
-Stux:SetTheme("Ocean")
-Stux:AddTheme({ Name = "Mio", Background = Color3.fromHex("#000000"), --[[ Sidebar, Surface, Hover, Field, Stroke, Text, SubText, Accent, Accent2, OnAccent y T (transparencias por capa) ]] })
+Stux:SetTheme("Zelqyn")
+Stux:SetCustom({ Background = Color3.fromHex("#0A0A12"), Accent = Color3.fromHex("#FF5577"), Accent2 = Color3.fromHex("#FFAA55") })
+Stux:SetTheme("Custom")
 ```
+
+## Paneles flotantes, steal bar y compatibilidad StuxLib
+
+```lua
+local panel = Window:CreateFloat("Tools", { Icon = "wrench", Width = 220 })
+panel:CreateToggle({ Name = "ESP", Flag = "esp", Callback = print })
+panel:CreateButton({ Name = "Run", Icon = "play", Callback = print })
+
+panel:SetVisible(true)
+
+local bar = Window:CreateStealBar({ Title = "Steal" })
+bar:SetVisible(true); bar:SetState("active"); bar:SetProgress(0.5, 1.2); bar:Complete()
+```
+
+Elementos: `CreateGroup`, `CreateExpand`, `CreateToggleExpand`, `CreateToggle`, `CreateSlider`, `CreateSelector`,
+`CreateButton`, `CreateLabel`, `CreateChips`, `CreateTextbox`, `CreateStepper`, `CreatePlayerList`.
+Notificaciones: `Type = "info" | "success" | "warning" | "error"`, `Stux:SetNotifyPosition("TopRight")`.
+`Window:BuildSettings()` crea la pestaña de ajustes. Tecla por defecto: RightControl.
 
 ## Licencia
 
