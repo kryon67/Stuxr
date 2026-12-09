@@ -843,8 +843,32 @@ local function Card(self, cfg, rightWidth, clickable)
 	return obj, card, header, right, title, desc
 end
 
-local function register(cfg, obj, kind)
+-- Clave automatica y estable (pestana / grupo / titulo) para elementos sin Flag:
+-- asi todo se guarda solo sin que el script tenga que poner un Flag a cada uno
+local function autoFlag(cfg, obj, kind, ctx)
+	local win = Stux.Window
+	if not (win and ctx and obj.Set and obj.Get) then return nil end
+	if kind == "Button" or (ctx.Tab and ctx.Tab.IsSettings) then return nil end
+	local title = cfg.Title or cfg.Name or obj.Title
+	if title == nil or tostring(title) == "" then return nil end
+	local where = ctx.Tab and ctx.Tab.Title
+	if not where then where = "panel:" .. tostring(ctx.Title or ctx.Name or "?") end
+	local sec = ctx.SectionRef or (ctx.IsSection and ctx) or nil
+	local key = "auto/" .. tostring(where) .. "/" .. tostring(sec and sec.Title or "") .. "/" .. kind .. "/" .. tostring(title)
+	win._autoN = win._autoN or {}
+	win._autoN[key] = (win._autoN[key] or 0) + 1
+	if win._autoN[key] > 1 then key = key .. "#" .. win._autoN[key] end
+	return key
+end
+
+local function register(cfg, obj, kind, ctx)
 	obj.Type = kind
+	if cfg.Flag == nil then
+		local k = autoFlag(cfg, obj, kind, ctx)
+		if k then cfg.Flag = k end
+	elseif cfg.Flag == false then
+		cfg.Flag = nil
+	end
 	if cfg.Flag then
 		Stux.Options[cfg.Flag] = obj
 		local win = Stux.Window
@@ -1029,7 +1053,7 @@ function Elements:Toggle(cfg)
 		if obj.Locked then return end
 		obj:Set(not value)
 	end)
-	register(cfg, obj, "Toggle")
+	register(cfg, obj, "Toggle", self)
 	if value and cfg.CallOnStart ~= false then task.defer(safeCall, cfg.Callback, value) end
 	return obj
 end
@@ -1100,7 +1124,7 @@ function Elements:Slider(cfg)
 	value = math.clamp(value, min, max)
 	obj.Value = value
 	render(true)
-	register(cfg, obj, "Slider")
+	register(cfg, obj, "Slider", self)
 	return obj
 end
 
@@ -1137,7 +1161,7 @@ function Elements:Input(cfg)
 	function obj:Get() return box.Text end
 	function obj:SetPlaceholder(p) box.PlaceholderText = p end
 	obj.Value = box.Text
-	register(cfg, obj, "Input")
+	register(cfg, obj, "Input", self)
 	return obj
 end
 
@@ -1313,7 +1337,7 @@ function Elements:Dropdown(cfg)
 	build()
 	display()
 	obj.Value = result()
-	register(cfg, obj, "Dropdown")
+	register(cfg, obj, "Dropdown", self)
 	return obj
 end
 
@@ -1366,7 +1390,7 @@ function Elements:Keybind(cfg)
 		end
 	end))
 	obj.Value = key
-	register(cfg, obj, "Keybind")
+	register(cfg, obj, "Keybind", self)
 	return obj
 end
 
@@ -1458,7 +1482,7 @@ function Elements:Colorpicker(cfg)
 	end
 	function obj:Get() return color end
 	render(false)
-	register(cfg, obj, "Colorpicker")
+	register(cfg, obj, "Colorpicker", self)
 	return obj
 end
 
@@ -2356,7 +2380,7 @@ function Elements:CreateStepper(o)
 	end
 	obj.Value = value
 	render()
-	register(o, obj, "Stepper")
+	register(o, obj, "Stepper", self)
 	return obj
 end
 
@@ -2423,7 +2447,7 @@ function Elements:CreateSelector(o)
 	obj.Value = current
 	table.insert(Refreshers, function() if track.Parent then render(true) end end)
 	render(true)
-	register(o, obj, "Selector")
+	register(o, obj, "Selector", self)
 	return obj
 end
 
@@ -2491,7 +2515,7 @@ function Elements:CreateChips(o)
 		btn.MouseButton1Click:Connect(function() chip:Set(not on) end)
 		table.insert(Refreshers, function() if btn.Parent then render(true) end end)
 		render(true)
-		register(item, chip, "Chip")
+		register(item, chip, "Chip", self)
 		table.insert(self.Tab.Elements, { Frame = btn, Obj = chip, Section = sectionRef(self) })
 		chips[i] = chip
 	end
@@ -3452,6 +3476,7 @@ function Window:BuildSettings(cfg)
 	local win = self
 	if win._settingsTab then return win._settingsTab end
 	local tab = win:Tab({ Title = cfg.Title or "Settings", Icon = cfg.Icon or "settings", Desc = "Theme, keys and configs" })
+	tab.IsSettings = true
 	win._settingsTab = tab
 
 	win._building = true
