@@ -424,6 +424,8 @@ local NOTIFY_KINDS = {
 }
 
 local notifyOrder = 0
+local function mixc(a, b, t) return a:Lerp(b, t) end
+
 function Stux:Notify(cfg)
 	cfg = cfg or {}
 	local duration = cfg.Duration or 5
@@ -432,7 +434,8 @@ function Stux:Notify(cfg)
 	notifyOrder = notifyOrder + (atBottom and 1 or -1)
 
 	local kind = NOTIFY_KINDS[tostring(cfg.Type or cfg.Kind or "info"):lower()] or NOTIFY_KINDS.info
-	local col = Stux.Theme[kind[2]]
+	local kindKey = kind[2]
+	local col = Stux.Theme[kindKey]
 	local fromX, fromY = d[5] * 330, d[6]
 
 	local wrap = New("Frame", {
@@ -440,68 +443,105 @@ function Stux:Notify(cfg)
 		AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = notifyOrder, Parent = NotifyHolder,
 	})
 	local card = New("Frame", {
-		Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.03, Size = UDim2.new(1, 0, 0, 0),
+		Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.02, Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(fromX, fromY),
 		ClipsDescendants = true, ZIndex = 201, Parent = wrap,
-	}, { Corner(12), Stroke() })
+	}, { Corner(10) })
 
+	-- fondo: mezcla del color del tipo con el panel (35 grados)
+	local bgGrad = New("UIGradient", { Rotation = 35, Parent = card })
+	local function paintBg()
+		local c = Stux.Theme[kindKey]
+		bgGrad.Color = ColorSequence.new(mixc(Stux.Theme.Background, c, 0.2), Stux.Theme.Background)
+	end
+	paintBg()
+	table.insert(Refreshers, function() if card.Parent then paintBg() end end)
+
+	-- borde de 1.5 con degradado que rota
+	local st = New("UIStroke", {
+		Color = Color3.new(1, 1, 1), Thickness = 1.5, Transparency = 0.15,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = card,
+	})
+	local stGrad = BindGradient(New("UIGradient", { Parent = st }))
+
+	-- franja de acento (3 px) con degradado que se desvanece
 	local strip = New("Frame", {
 		Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = col, BorderSizePixel = 0, ZIndex = 202, Parent = card,
 	})
+	New("UIGradient", {
+		Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 0.8) }),
+		Parent = strip,
+	})
+
 	local body = New("Frame", {
 		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
 		ZIndex = 202, Parent = card,
-	}, { Pad(11, 14, 16, 12) })
+	}, { Pad(16, 20, 16, 40) })
 
 	local badge = New("Frame", {
-		Size = UDim2.fromOffset(28, 28), BackgroundColor3 = col, BackgroundTransparency = 0.82, ZIndex = 203, Parent = body,
-	}, { Corner(9) })
-	local ic = Icon(badge, cfg.Icon, kind[1], 16, "Text")
+		Size = UDim2.fromOffset(34, 34), BackgroundColor3 = col, BackgroundTransparency = 0.8, ZIndex = 203, Parent = body,
+	}, { Corner(17) })
+	local ic = Icon(badge, cfg.Icon, kind[1], 18, "Text")
 	Registry[ic] = nil
 	ic.ImageColor3 = col
 	ic.ZIndex = 204
+	badge.Size = UDim2.fromOffset(22, 22)
+	Tween(badge, 0.45, { Size = UDim2.fromOffset(34, 34) }, Enum.EasingStyle.Back)
 
-	local col2 = New("Frame", {
-		BackgroundTransparency = 1, Position = UDim2.fromOffset(38, 0), Size = UDim2.new(1, -62, 0, 0),
+	local texts = New("Frame", {
+		BackgroundTransparency = 1, Position = UDim2.fromOffset(46, 0), Size = UDim2.new(1, -46, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 203, Parent = body,
-	}, { List(2) })
+	}, { List(3) })
 	Label({
-		Text = cfg.Title or "Notification", Font = F_BOLD, TextSize = 13, TextWrapped = true,
-		Size = UDim2.new(1, 0, 0, 16), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 203, Parent = col2,
+		Text = cfg.Title or "Notification", Font = F_BOLD, TextSize = 15, TextWrapped = true,
+		Size = UDim2.new(1, 0, 0, 18), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 203, Parent = texts,
 	})
 	if cfg.Content and cfg.Content ~= "" then
 		Label({
-			Text = tostring(cfg.Content), Font = F_REG, TextSize = 12, TextWrapped = true,
+			Text = tostring(cfg.Content), Font = F_REG, TextSize = 13, TextWrapped = true,
 			Theme = { TextColor3 = "SubText" }, Size = UDim2.new(1, 0, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y, TextYAlignment = Enum.TextYAlignment.Top,
-			ZIndex = 203, LayoutOrder = 2, Parent = col2,
+			ZIndex = 203, LayoutOrder = 2, Parent = texts,
 		})
 	end
 
 	local close = New("TextButton", {
-		Text = "", BackgroundTransparency = 1, AutoButtonColor = false,
-		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 8), Size = UDim2.fromOffset(20, 20),
-		ZIndex = 205, Parent = card,
-	})
+		Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.92,
+		Position = UDim2.new(1, -32, 0, 10), Size = UDim2.fromOffset(22, 22), ZIndex = 205, Parent = card,
+	}, { Corner(11) })
 	Icon(close, "x", "x", 12, "SubText").ZIndex = 206
+	close.MouseEnter:Connect(function() Tween(close, 0.15, { BackgroundTransparency = 0.8 }) end)
+	close.MouseLeave:Connect(function() Tween(close, 0.15, { BackgroundTransparency = 0.92 }) end)
 
+	-- barra de progreso (3 px) con degradado
+	local track = New("Frame", {
+		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 14, 1, -8), Size = UDim2.new(1, -28, 0, 3),
+		BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.9, BorderSizePixel = 0, ZIndex = 205, Parent = card,
+	}, { Corner(2) })
 	local bar = New("Frame", {
-		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 2),
-		BackgroundColor3 = col, BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 205, Parent = card,
-	})
+		Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 206, Parent = track,
+	}, { Corner(2), BindGradient(New("UIGradient")) })
 
 	local closed = false
+	local hb
 	local function dismiss()
 		if closed then return end
 		closed = true
+		if hb then hb:Disconnect() end
 		Tween(card, 0.3, { Position = UDim2.fromOffset(fromX, fromY) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 		task.delay(0.35, function() wrap:Destroy() end)
 	end
 	close.MouseButton1Click:Connect(dismiss)
 
+	local t0 = os.clock()
+	hb = RunService.Heartbeat:Connect(function()
+		if closed or not card.Parent then return end
+		stGrad.Rotation = ((os.clock() - t0) * 90) % 360
+	end)
+
 	Tween(card, 0.45, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back)
 	if duration and duration > 0 then
-		Tween(bar, duration, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
+		Tween(bar, duration, { Size = UDim2.new(0, 0, 1, 0) }, Enum.EasingStyle.Linear)
 		task.delay(duration, dismiss)
 	end
 	return { Close = dismiss }
@@ -2467,86 +2507,93 @@ end
 ----------------------------------------------------------------------
 -- Paneles flotantes
 ----------------------------------------------------------------------
-local floatZ = 20
-local function bringFront(frame)
-	floatZ = floatZ + 1
-	frame.ZIndex = floatZ
+local function viewport()
+	local ok, v = pcall(function() return Stux.Gui.AbsoluteSize end)
+	if ok and typeof(v) == "Vector2" and v.X > 0 then return v end
+	return Vector2.new(1280, 720)
 end
 
-local function savePos(win, key, frame)
-	win:_set(key, { frame.Position.X.Offset, frame.Position.Y.Offset })
+local function gStroke(parent, thick, rot)
+	local st = New("UIStroke", {
+		Color = Color3.new(1, 1, 1), Thickness = thick, Transparency = 0.1,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = parent,
+	})
+	BindGradient(New("UIGradient", { Rotation = rot, Parent = st }))
+	return st
 end
 
 function Window:CreateFloat(name, o)
 	o = o or {}
 	local win = self
-	local width = o.Width or 220
-	local posKey = "float/" .. tostring(name)
+	win.Floats = win.Floats or {}
+	local width = o.Width or 190
+	local posKey, minKey = "pos/float/" .. tostring(name), "min/float/" .. tostring(name)
+	local touch = TOUCH_UI
+	local vp = viewport()
+
+	local pos = o.Position or UDim2.fromOffset(16 + #win.Floats * (width + 12), 80)
+	local saved = win:_get(posKey, nil)
+	if type(saved) == "table" and saved[1] then
+		pos = UDim2.fromOffset(
+			math.clamp(saved[1], -width + 70, vp.X - 70),
+			math.clamp(saved[2], 0, vp.Y - 40)
+		)
+	end
 
 	local frame = New("Frame", {
-		Name = "Float_" .. tostring(name), Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.03,
-		Size = UDim2.fromOffset(width, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = o.Position or UDim2.fromOffset(40, 80),
+		Name = "Float_" .. tostring(name), Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.02,
+		Size = UDim2.fromOffset(width, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = pos,
 		ClipsDescendants = true, Visible = false, Parent = Stux.Gui,
-	}, { Corner(12), Stroke(), List(0) })
-	bringFront(frame)
-	local scale = New("UIScale", { Scale = 0.92, Parent = frame })
+	}, { Corner(10), List(0) })
+	gStroke(frame, 1.5, 45)
+	local scale = New("UIScale", { Scale = win.BaseScale, Parent = frame })
 	table.insert(win.Extras, frame)
+	table.insert(win.Floats, frame)
 
-	local saved = win:_get(posKey, nil)
-	if type(saved) == "table" and saved[1] then frame.Position = UDim2.fromOffset(saved[1], saved[2]) end
-
+	local hh = touch and 32 or 28
 	local header = New("Frame", {
-		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, o.Subtitle and 44 or 38), LayoutOrder = 1, Parent = frame,
+		Theme = { BackgroundColor3 = "Sidebar" }, BackgroundTransparency = 0, Size = UDim2.new(1, 0, 0, hh),
+		LayoutOrder = 1, Parent = frame,
+	}, { Corner(10) })
+	local square = New("Frame", {
+		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 10),
+		Theme = { BackgroundColor3 = "Sidebar" }, BackgroundTransparency = 0, BorderSizePixel = 0, ZIndex = 0, Parent = header,
 	})
 	New("Frame", {
-		Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = header,
-	}, { BindGradient(New("UIGradient")) })
-	local badge = New("Frame", {
-		Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 1),
-		Theme = { BackgroundColor3 = "Accent" }, BackgroundTransparency = 0.82, Parent = header,
-	}, { Corner(8) })
-	Icon(badge, o.Icon, "layout-grid", 15, "Accent")
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(3, 12),
+		BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = header,
+	}, { Corner(2), BindGradient(New("UIGradient", { Rotation = 90 })) })
 	local titleLbl = Label({
-		Text = tostring(name), Font = F_BOLD, TextSize = 13, TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(44, o.Subtitle and 7 or 0), Size = UDim2.new(1, -96, 0, o.Subtitle and 17 or 38),
-		Parent = header,
+		Text = tostring(name), Font = F_BOLD, TextSize = 11, TextColor3 = Color3.new(1, 1, 1),
+		Theme = {}, Position = UDim2.fromOffset(18, 0), Size = UDim2.new(1, -70, 1, 0),
+		TextTruncate = Enum.TextTruncate.AtEnd, Parent = header,
 	})
-	local subLbl
-	if o.Subtitle then
-		subLbl = Label({
-			Text = o.Subtitle, Font = F_REG, TextSize = 10, Theme = { TextColor3 = "SubText" },
-			Position = UDim2.fromOffset(44, 25), Size = UDim2.new(1, -96, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd,
-			Parent = header,
-		})
-	end
+	BindGradient(New("UIGradient", { Rotation = 0, Parent = titleLbl }))
 
+	local bs = touch and 24 or 20
 	local function headBtn(iconName, xOff)
-		local b = textBtn(header, 22, 22)
-		b.AnchorPoint, b.Position = Vector2.new(1, 0.5), UDim2.new(1, xOff, 0.5, 1)
-		b.BackgroundColor3 = Color3.new(1, 1, 1)
-		New("UICorner", { CornerRadius = UDim.new(0, 6), Parent = b })
-		local ic = Icon(b, iconName, iconName, 13, "SubText")
-		b.MouseEnter:Connect(function()
-			Tween(b, 0.15, { BackgroundTransparency = 0.9 })
-			Tween(ic, 0.15, { ImageColor3 = Stux.Theme.Text })
-		end)
-		b.MouseLeave:Connect(function()
-			Tween(b, 0.15, { BackgroundTransparency = 1 })
-			Tween(ic, 0.15, { ImageColor3 = Stux.Theme.SubText })
-		end)
+		local b = New("TextButton", {
+			Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, xOff, 0.5, 0), Size = UDim2.fromOffset(bs, bs),
+			Parent = header,
+		}, { Corner(6) })
+		local ic = Icon(b, iconName, iconName, 12, "SubText")
+		b.MouseEnter:Connect(function() Tween(b, 0.15, { BackgroundTransparency = 0.88 }) end)
+		b.MouseLeave:Connect(function() Tween(b, 0.15, { BackgroundTransparency = 1 }) end)
 		return b, ic
 	end
-	local closeBtn = headBtn("x", -8)
-	local foldBtn, foldIc = headBtn("chevron-up", -32)
+	local closeBtn = headBtn("x", -4)
+	local foldBtn, foldIc = headBtn("minus", -4 - bs)
 
 	local body = New("Frame", {
 		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2,
 		Parent = frame,
-	}, { List(3), Pad(2, 8, 8, 8) })
+	}, { List(3), Pad(5, 8, 6, 6) })
 
 	local panel = setmetatable({
 		Container = body, Window = win, Tab = { Elements = {}, Sections = {} }, Compact = true,
-		Frame = frame, Name = name, Title = name, _toggles = {}, visible = false, Folded = false,
+		Frame = frame, UIScale = scale, Name = name, Title = name, _toggles = {}, visible = false, Folded = false,
+		DefaultPos = pos,
 	}, Elements)
 
 	function panel:GetVisible() return panel.visible end
@@ -2556,184 +2603,368 @@ function Window:CreateFloat(name, o)
 		panel.visible = v
 		if v then
 			frame.Visible = true
-			bringFront(frame)
-			scale.Scale = 0.92
-			Tween(scale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+			scale.Scale = 0.92 * win.BaseScale
+			Tween(scale, 0.25, { Scale = win.BaseScale }, Enum.EasingStyle.Back)
 		else
-			Tween(scale, 0.15, { Scale = 0.92 })
-			task.delay(0.15, function() if not panel.visible then frame.Visible = false end end)
+			Tween(scale, 0.12, { Scale = 0.94 * win.BaseScale })
+			task.delay(0.13, function() if not panel.visible then frame.Visible = false end end)
 		end
 		for _, t in ipairs(panel._toggles) do
 			if t:Get() ~= v then t:Set(v, true) end
 		end
 	end
 	function panel:ToggleVisible() panel:SetVisible(not panel.visible) end
-	function panel:SetFolded(v)
+	function panel:SetFolded(v, nosave)
 		panel.Folded = v == true
 		body.Visible = not panel.Folded
-		Tween(foldIc, 0.2, { Rotation = panel.Folded and 180 or 0 })
+		square.Visible = not panel.Folded
+		foldBtn:FindFirstChildOfClass("ImageLabel").Image = Stux:GetIcon(panel.Folded and "plus" or "minus") or ""
+		if not nosave then win:_set(minKey, panel.Folded) end
 	end
 	function panel:SetTitle(t) panel.Title = t; titleLbl.Text = t end
-	function panel:SetPosition(pos) frame.Position = pos end
-	function panel:Destroy()
-		panel.visible = false
-		frame:Destroy()
-	end
+	function panel:Destroy() panel.visible = false; frame:Destroy() end
 
 	closeBtn.MouseButton1Click:Connect(function()
 		panel:SetVisible(false)
-		safeCall(panel.OnClose)
+		if panel.OnClose then task.spawn(panel.OnClose) end
 	end)
 	foldBtn.MouseButton1Click:Connect(function() panel:SetFolded(not panel.Folded) end)
+	if win:_get(minKey, false) == true then panel:SetFolded(true, true) end
 
 	local drag = Draggable(header, frame, win.Conns)
-	table.insert(win.Conns, header.InputBegan:Connect(function(i) if isPress(i) then bringFront(frame) end end))
 	table.insert(win.Conns, header.InputEnded:Connect(function(i)
 		if isPress(i) and drag.Moved then
-			task.delay(0.15, function() if frame.Parent then savePos(win, posKey, frame) end end)
+			task.delay(0.15, function()
+				if not frame.Parent then return end
+				local v = viewport()
+				local x = math.clamp(frame.Position.X.Offset, -width + 70, v.X - 70)
+				local y = math.clamp(frame.Position.Y.Offset, 0, v.Y - 40)
+				frame.Position = UDim2.fromOffset(x, y)
+				win:_set(posKey, { x, y })
+			end)
 		end
 	end))
 
-	if o.Visible then panel:SetVisible(true) end
+	if o.Visible ~= false then panel:SetVisible(true) end
 	return panel
 end
 
 ----------------------------------------------------------------------
 -- Steal bar
 ----------------------------------------------------------------------
-local STEAL_ICONS = { idle = "crosshair", active = "hand-grab", fail = "circle-x", success = "circle-check" }
-
 function Window:CreateStealBar(o)
 	o = o or {}
 	local win = self
-	local W = o.Width or 320
-	local posKey = "stealbar"
+	local touch = TOUCH_UI
+	local H = touch and 70 or 66
+	local vp = viewport()
+	local W = math.clamp(tonumber(win:_get("size/StealBar", nil)) or o.Width or 330, 230, vp.X - 16)
+	local posKey, sizeKey = "pos/StealBar", "size/StealBar"
 
-	local frame = New("Frame", {
-		Name = "StealBar", Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.03,
-		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 56), Size = UDim2.fromOffset(W, 74),
-		Visible = false, ClipsDescendants = true, Parent = Stux.Gui,
-	}, { Corner(14) })
-	frame.ZIndex = 30
-	local stroke = Stroke()
-	stroke.Parent = frame
-	local scale = New("UIScale", { Scale = 0.9, Parent = frame })
-	table.insert(win.Extras, frame)
-
+	local defPos = UDim2.fromOffset(vp.X * 0.5 - W / 2, vp.Y * 0.84 - H)
+	local pos = defPos
 	local saved = win:_get(posKey, nil)
-	if type(saved) == "table" and saved[1] then frame.Position = UDim2.new(0, saved[1], 0, saved[2]) end
+	if type(saved) == "table" and saved[1] then
+		pos = UDim2.fromOffset(math.clamp(saved[1], -W + 70, vp.X - 70), math.clamp(saved[2], 0, vp.Y - 40))
+	end
 
-	local tile = New("Frame", {
-		Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(12, 10), BackgroundColor3 = Stux.Theme.SubText,
-		BackgroundTransparency = 0.85, Parent = frame,
-	}, { Corner(12) })
-	local ic = Icon(tile, "crosshair", "crosshair", 22, "Text")
-	Registry[ic] = nil
+	local holder = New("Frame", {
+		Name = "StealBar", BackgroundTransparency = 1, Size = UDim2.fromOffset(W, H), Position = pos,
+		Visible = false, Parent = Stux.Gui,
+	})
+	local scale = New("UIScale", { Scale = win.BaseScale, Parent = holder })
+	table.insert(win.Extras, holder)
+
+	local glow = New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 8, 1, 8),
+		Theme = { BackgroundColor3 = "Accent" }, BackgroundTransparency = 0.88, Parent = holder,
+	}, { Corner(18) })
+
+	local card = New("Frame", {
+		Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), ClipsDescendants = true, ZIndex = 2, Parent = holder,
+	}, { Corner(14) })
+	local cardGrad = New("UIGradient", { Rotation = 90, Parent = card })
+	local function paintCard()
+		local base = Stux.Theme.Background
+		cardGrad.Color = ColorSequence.new(mixc(base, Stux.Theme.Accent, 0.14), mixc(base, Color3.new(0, 0, 0), 0.35))
+	end
+	paintCard()
+	gStroke(card, 1.6, 45)
+
+	local sweep = New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(0.18, 2.5), Rotation = 20, Position = UDim2.fromScale(-0.3, 0.5),
+		BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.93, BorderSizePixel = 0, Visible = false,
+		ZIndex = 3, Parent = card,
+	})
+
+	-- icono
+	local iconHolder = New("Frame", {
+		BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 9), Size = UDim2.fromOffset(30, 30), ZIndex = 4, Parent = card,
+	})
+	local pulse = New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(28, 28),
+		BackgroundTransparency = 1, Visible = false, ZIndex = 4, Parent = iconHolder,
+	}, { Corner(22) })
+	local pulseStroke = New("UIStroke", { Thickness = 1.5, Theme = { Color = "Accent" }, Transparency = 0.2, Parent = pulse })
+	local bubble = New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(28, 28),
+		BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 5, Parent = iconHolder,
+	}, { Corner(14), BindGradient(New("UIGradient", { Rotation = 90 })) })
+	local ring = New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(16, 16),
+		BackgroundTransparency = 1, ZIndex = 6, Parent = bubble,
+	}, { Corner(8) })
+	local ringStroke = New("UIStroke", { Thickness = 2, Theme = { Color = "Background" }, Parent = ring })
+	New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(5, 5),
+		Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0, ZIndex = 7, Parent = bubble,
+	}, { Corner(3) })
 
 	local titleLbl = Label({
-		Text = o.Title or "Steal", Font = F_BOLD, TextSize = 13, TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(64, 11), Size = UDim2.new(1, -150, 0, 18), Parent = frame,
+		Text = o.Title or "Steal Nearest", Font = F_BOLD, TextSize = 14, TextColor3 = Color3.new(1, 1, 1), Theme = {},
+		Position = UDim2.fromOffset(50, 8), Size = UDim2.new(1, -150, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 4, Parent = card,
 	})
+	local titleGrad = New("UIGradient", { Parent = titleLbl })
+	local function paintTitle() titleGrad.Color = ColorSequence.new(Color3.new(1, 1, 1), Stux.Theme.Accent) end
+	paintTitle()
 	local targetLbl = Label({
-		Text = "", Font = F_REG, TextSize = 11, Theme = { TextColor3 = "SubText" }, TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(64, 30), Size = UDim2.new(1, -150, 0, 16), Parent = frame,
+		Text = o.Target or "Waiting for target...", Font = F_REG, TextSize = 11, TextColor3 = Color3.fromRGB(175, 205, 205),
+		Theme = {}, Position = UDim2.fromOffset(50, 25), Size = UDim2.new(1, -150, 0, 14),
+		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 4, Parent = card,
 	})
-	local pct = Label({
-		Text = "", Font = F_BLACK, TextSize = 17, TextXAlignment = Enum.TextXAlignment.Right, Theme = { TextColor3 = "SubText" },
-		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 9), Size = UDim2.fromOffset(80, 22), Parent = frame,
-	})
-	local elapsedLbl = Label({
-		Text = "", Font = F_MED, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Right, Theme = { TextColor3 = "SubText" },
-		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 31), Size = UDim2.fromOffset(80, 14), Parent = frame,
-	})
-	local track = New("Frame", {
-		Theme = { BackgroundColor3 = "Field" }, Position = UDim2.fromOffset(14, 56), Size = UDim2.new(1, -28, 0, 7),
-		Parent = frame,
-	}, { Corner(4) })
-	local fill = New("Frame", {
-		Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Parent = track,
-	}, { Corner(4) })
-	local fillGrad = BindGradient(New("UIGradient", { Parent = fill }))
 
-	local bar = { visible = false }
-	local state, lastPct, lastEl, lastTarget, lastTitle = "idle", nil, nil, nil, nil
+	-- chip: estado, tiempo y porcentaje
+	local chip = New("Frame", {
+		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 11), Size = UDim2.new(0, 0, 0, 22),
+		AutomaticSize = Enum.AutomaticSize.X, Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.25,
+		ZIndex = 4, Parent = card,
+	}, { Corner(11), Pad(0, 0, 8, 9), List(6, Enum.FillDirection.Horizontal, nil, Enum.VerticalAlignment.Center) })
+	local chipStroke = New("UIStroke", { Thickness = 1, Theme = { Color = "Stroke" }, Parent = chip })
+	local dot = New("Frame", {
+		Size = UDim2.fromOffset(7, 7), BackgroundColor3 = Stux.Theme.TextDim, ZIndex = 5, Parent = chip,
+	}, { Corner(4) })
+	local timeLbl = Label({
+		Text = "0.0s", Font = F_BOLD, TextSize = 11, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
+		LayoutOrder = 2, ZIndex = 5, Parent = chip,
+	})
+	local pctLbl = Label({
+		Text = "0%", Font = F_BOLD, TextSize = 11, Theme = { TextColor3 = "Accent" }, Size = UDim2.new(0, 0, 1, 0),
+		AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 3, ZIndex = 5, Parent = chip,
+	})
+
+	-- barra de progreso
+	local track = New("Frame", {
+		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -12), Size = UDim2.new(1, -24, 0, 10),
+		Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.15, ZIndex = 4, Parent = card,
+	}, { Corner(5) })
+	New("UIStroke", { Thickness = 1, Theme = { Color = "Stroke" }, Transparency = 0.3, Parent = track })
+	local fill = New("Frame", {
+		Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ClipsDescendants = true,
+		ZIndex = 5, Parent = track,
+	}, { Corner(5) })
+	local fillGrad = BindGradient(New("UIGradient", { Parent = fill }))
+	local shimmer = New("Frame", {
+		Size = UDim2.fromScale(0.35, 1), Position = UDim2.fromScale(-0.4, 0), BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0, Visible = false, ZIndex = 6, Parent = fill,
+	})
+	New("UIGradient", {
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.6), NumberSequenceKeypoint.new(1, 1) }),
+		Parent = shimmer,
+	})
+	for _, f in ipairs({ 0.25, 0.5, 0.75 }) do
+		New("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(f, 0.5), Size = UDim2.new(0, 1, 0.5, 0),
+			BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 7, Parent = track,
+		})
+	end
+	local head = New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(20, 20),
+		Theme = { BackgroundColor3 = "Accent" }, BackgroundTransparency = 0.75, Visible = false, ZIndex = 8, Parent = track,
+	}, { Corner(10) })
+	New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(11, 11),
+		BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 9, Parent = head,
+	}, { Corner(6), New("UIStroke", { Thickness = 2, Theme = { Color = "Accent" } }) })
+
+	-- etiqueta final y destello
+	local doneLbl = Label({
+		Text = o.DoneText or "STOLEN!", Font = F_BOLD, TextSize = 24, TextXAlignment = Enum.TextXAlignment.Center,
+		Theme = { TextColor3 = "Green" }, TextTransparency = 1, TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.42), Size = UDim2.new(1, 0, 0, 30),
+		ZIndex = 12, Parent = card,
+	})
+	local doneScale = New("UIScale", { Scale = 0.6, Parent = doneLbl })
+	local flash = New("Frame", {
+		Size = UDim2.fromScale(1, 1), Theme = { BackgroundColor3 = "Green" }, BackgroundTransparency = 1, ZIndex = 11, Parent = card,
+	}, { Corner(14) })
+
+	-- asa para cambiar el ancho
+	local grip = New("TextButton", {
+		Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, 0, 1, 0), Size = UDim2.fromOffset(16, 16), ZIndex = 10, Parent = card,
+	})
+	local gi = Icon(grip, "grip", "grip", 9, "SubText")
+	gi.ImageTransparency = 0.5
+
+	local bar = { visible = false, Frame = holder, UIScale = scale, DefaultPos = defPos }
+	local state, progress, activeFx = "idle", 0, false
+	local demoToken = 0
 
 	local function colorFor(s)
 		local T = Stux.Theme
-		if s == "active" then return T.Accent elseif s == "fail" then return T.Red elseif s == "success" then return T.Green end
-		return T.SubText
+		if s == "active" then return T.Accent elseif s == "done" then return T.Green elseif s == "fail" then return T.Red end
+		return T.TextDim
 	end
-	local function applyState(instant)
+	local function applyState()
 		local c = colorFor(state)
-		local t = instant and 0 or 0.2
-		Tween(tile, t, { BackgroundColor3 = c })
-		Tween(ic, t, { ImageColor3 = c })
-		Tween(pct, t, { TextColor3 = c })
-		Tween(stroke, t, { Color = state == "idle" and Stux.Theme.Stroke or c, Transparency = state == "idle" and Stux.Theme.T.Stroke or 0.4 })
-		ic.Image = Stux:GetIcon(STEAL_ICONS[state]) or ic.Image
-		fillGrad.Color = state == "active" and AccentSeq() or ColorSequence.new(c)
+		dot.BackgroundColor3 = c
+		chipStroke.Color = (state == "idle") and Stux.Theme.Stroke or c
+		activeFx = state == "active"
+		pulse.Visible, sweep.Visible, shimmer.Visible = activeFx, activeFx, activeFx
+		if not activeFx then dot.BackgroundTransparency = 0 end
 	end
-	table.insert(Refreshers, function() if frame.Parent then applyState(true) end end)
-	applyState(true)
+	applyState()
+	table.insert(Refreshers, function()
+		if holder.Parent then paintCard(); paintTitle(); applyState() end
+	end)
 
-	function bar:SetTitle(t)
-		if t ~= lastTitle then lastTitle = t; titleLbl.Text = tostring(t) end
-	end
-	function bar:SetTarget(t)
-		if t ~= lastTarget then lastTarget = t; targetLbl.Text = tostring(t) end
-	end
+	function bar:SetTitle(t) titleLbl.Text = tostring(t) end
+	function bar:SetTarget(t) targetLbl.Text = tostring(t) end
 	function bar:SetState(s)
-		if STEAL_ICONS[s] and s ~= state then
-			state = s
-			applyState()
-			if s == "fail" then
-				Tween(scale, 0.08, { Scale = 1.04 })
-				task.delay(0.08, function() Tween(scale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back) end)
-			end
-		end
+		if s == "success" then s = "done" end
+		if s ~= "idle" and s ~= "active" and s ~= "done" and s ~= "fail" then return end
+		if s == state then return end
+		state = s
+		applyState()
 	end
-	function bar:SetProgress(frac, elapsed)
-		frac = math.clamp(tonumber(frac) or 0, 0, 1)
-		fill.Size = UDim2.fromScale(frac, 1)
-		local p = math.floor(frac * 100)
-		if p ~= lastPct then
-			lastPct = p
-			pct.Text = frac > 0 and (p .. "%") or ""
-		end
-		local e = (elapsed and elapsed > 0) and string.format("%.1fs", elapsed) or ""
-		if e ~= lastEl then lastEl = e; elapsedLbl.Text = e end
+	function bar:SetProgress(p, secs)
+		progress = math.clamp(tonumber(p) or 0, 0, 1)
+		fill.Size = UDim2.fromScale(progress, 1)
+		head.Position = UDim2.fromScale(progress, 0.5)
+		head.Visible = progress > 0.01
+		pctLbl.Text = math.floor(progress * 100 + 0.5) .. "%"
+		if secs then timeLbl.Text = string.format("%.1fs", secs) end
 	end
-	function bar:Complete()
+	function bar:Complete(text)
+		if text then doneLbl.Text = text end
 		bar:SetProgress(1)
-		bar:SetState("success")
-		Tween(scale, 0.1, { Scale = 1.05 })
-		task.delay(0.1, function() Tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back) end)
+		bar:SetState("done")
+		doneLbl.TextTransparency, doneLbl.TextStrokeTransparency = 0, 0.3
+		doneScale.Scale = 0.6
+		Tween(doneScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+		task.delay(0.7, function()
+			Tween(doneLbl, 0.3, { TextTransparency = 1, TextStrokeTransparency = 1 })
+		end)
+		flash.BackgroundTransparency = 0.6
+		Tween(flash, 0.6, { BackgroundTransparency = 1 })
+		glow.BackgroundColor3 = Stux.Theme.Green
+		glow.BackgroundTransparency = 0.6
+		Tween(glow, 0.8, { BackgroundColor3 = Stux.Theme.Accent, BackgroundTransparency = 0.88 })
 	end
 	function bar:SetVisible(v)
 		v = v == true
 		if bar.visible == v then return end
 		bar.visible = v
 		if v then
-			frame.Visible = true
-			scale.Scale = 0.9
-			Tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+			holder.Visible = true
+			scale.Scale = 0.9 * win.BaseScale
+			Tween(scale, 0.3, { Scale = win.BaseScale }, Enum.EasingStyle.Back)
 		else
-			Tween(scale, 0.15, { Scale = 0.9 })
-			task.delay(0.15, function() if not bar.visible then frame.Visible = false end end)
+			Tween(scale, 0.12, { Scale = 0.9 * win.BaseScale })
+			task.delay(0.13, function() if not bar.visible then holder.Visible = false end end)
 		end
 	end
 	function bar:GetVisible() return bar.visible end
-	function bar:Destroy() frame:Destroy() end
-	bar.Frame = frame
+	function bar:StopDemo() demoToken = demoToken + 1 end
+	function bar:PlayDemo(len)
+		len = len or 1.3
+		demoToken = demoToken + 1
+		local my = demoToken
+		task.spawn(function()
+			local n = 0
+			while demoToken == my and holder.Parent do
+				n = n % 3 + 1
+				bar:SetTitle(o.Title or "Steal Nearest")
+				bar:SetTarget("Target " .. n)
+				bar:SetState("active")
+				local t0 = os.clock()
+				while demoToken == my do
+					local e = os.clock() - t0
+					bar:SetProgress(math.min(e / len, 1), e)
+					if e >= len then break end
+					task.wait()
+				end
+				if demoToken ~= my then return end
+				bar:Complete()
+				task.wait(1.1)
+				bar:SetProgress(0, 0)
+				bar:SetState("idle")
+				task.wait(0.3)
+			end
+		end)
+	end
+	function bar:Destroy() holder:Destroy() end
 
-	local drag = Draggable(frame, frame, win.Conns)
-	table.insert(win.Conns, frame.InputEnded:Connect(function(i)
-		if isPress(i) and drag.Moved then
-			task.delay(0.15, function()
-				if frame.Parent then win:_set(posKey, { frame.AbsolutePosition.X + frame.AbsoluteSize.X / 2, frame.AbsolutePosition.Y }) end
-			end)
+	-- animacion
+	win:_connect(RunService.RenderStepped, function()
+		if not holder.Visible then return end
+		local t = os.clock()
+		fillGrad.Offset = Vector2.new(math.sin(t * 2.2) * 0.25, 0)
+		if activeFx then
+			sweep.Position = UDim2.fromScale(((t * 0.35) % 1.6) - 0.3, 0.5)
+			shimmer.Position = UDim2.fromScale(((t * 0.9) % 1.6) - 0.4, 0)
+			local k = (t * 1.2) % 1
+			pulse.Size = UDim2.fromOffset(28 + 16 * k, 28 + 16 * k)
+			pulseStroke.Transparency = 0.2 + 0.8 * k
+			dot.BackgroundTransparency = 0.5 - 0.5 * math.cos(t * 6)
+		end
+	end)
+
+	-- arrastrar el panel completo / cambiar ancho
+	local resizing = false
+	local dragging, dStart, dPos, moved = false, nil, nil, false
+	table.insert(win.Conns, holder.InputBegan:Connect(function(i)
+		if isPress(i) and not resizing then
+			dragging, moved, dStart, dPos = true, false, i.Position, holder.Position
 		end
 	end))
+	table.insert(win.Conns, UIS.InputChanged:Connect(function(i)
+		if not isMove(i) then return end
+		if dragging and not resizing then
+			local dl = i.Position - dStart
+			if dl.Magnitude > 5 then moved = true end
+			holder.Position = UDim2.fromOffset(dPos.X.Offset + dl.X, dPos.Y.Offset + dl.Y)
+		end
+	end))
+	local rStart, rW
+	grip.InputBegan:Connect(function(i)
+		if isPress(i) then resizing, rStart, rW = true, i.Position, holder.Size.X.Offset end
+	end)
+	table.insert(win.Conns, UIS.InputChanged:Connect(function(i)
+		if resizing and isMove(i) then
+			local w = math.clamp(rW + (i.Position.X - rStart.X) / scale.Scale, 230, viewport().X - 16)
+			holder.Size = UDim2.fromOffset(w, H)
+		end
+	end))
+	table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
+		if not isPress(i) then return end
+		if resizing then
+			resizing = false
+			win:_set(sizeKey, holder.Size.X.Offset)
+		elseif dragging then
+			dragging = false
+			if moved then
+				local v = viewport()
+				local x = math.clamp(holder.Position.X.Offset, -holder.Size.X.Offset + 70, v.X - 70)
+				local y = math.clamp(holder.Position.Y.Offset, 0, v.Y - 40)
+				holder.Position = UDim2.fromOffset(x, y)
+				win:_set(posKey, { x, y })
+			end
+		end
+	end))
+
+	if o.Visible then bar:SetVisible(true) end
 	return bar
 end
 
