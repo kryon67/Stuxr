@@ -151,13 +151,33 @@ local function BindT(o, prop, key)
 end
 
 local function AccentSeq()
-	return ColorSequence.new(Stux.Theme.Accent, Stux.Theme.Accent2)
+	local a, b = Stux.Theme.Accent, Stux.Theme.Accent2
+	return ColorSequence.new({ ColorSequenceKeypoint.new(0, a), ColorSequenceKeypoint.new(0.5, b), ColorSequenceKeypoint.new(1, a) })
 end
 
 local function BindGradient(g)
 	Gradients[g] = true
 	g.Color = AccentSeq()
 	return g
+end
+
+function Stux.Bind(o, prop, key)
+	if Stux.Theme[key] ~= nil then Bind(o, prop, key) end
+	return o
+end
+
+-- Degradados animados: el patron A-B-A se desplaza en bucle sin saltos
+do
+	local acc, frame = 0, 0
+	RunService.Heartbeat:Connect(function(dt)
+		acc = acc + (dt or 0.016)
+		frame = frame + 1
+		if frame % 2 ~= 0 then return end
+		local off = Vector2.new(((acc * 0.35) % 2) - 1, 0)
+		for g in pairs(Gradients) do
+			if g.Parent and g.Enabled ~= false then g.Offset = off end
+		end
+	end)
 end
 
 function Stux:SetTheme(name)
@@ -2910,7 +2930,6 @@ function Window:CreateStealBar(o)
 	win:_connect(RunService.RenderStepped, function()
 		if not holder.Visible then return end
 		local t = os.clock()
-		fillGrad.Offset = Vector2.new(math.sin(t * 2.2) * 0.25, 0)
 		if activeFx then
 			sweep.Position = UDim2.fromScale(((t * 0.35) % 1.6) - 0.3, 0.5)
 			shimmer.Position = UDim2.fromScale(((t * 0.9) % 1.6) - 0.4, 0)
