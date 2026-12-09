@@ -1626,33 +1626,127 @@ function Stux:CreateWindow(cfg)
 
 	-- Búsqueda -----------------------------------------------------------
 	if searchBox then
+		-- Pagina de resultados global: busca en todas las pestanas y paneles
+		local resPage = New("ScrollingFrame", {
+			BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Visible = false,
+			CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3,
+			Theme = { ScrollBarImageColor3 = "Accent" }, ScrollingDirection = Enum.ScrollingDirection.Y,
+			Parent = win.Content,
+		}, { List(4), Pad(14, 16, 16, 16) })
+		local resHead = Label({
+			Text = "Results", Font = F_BOLD, TextSize = 20, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = -1, Parent = resPage,
+		})
+		local resRows = {}
+		local TYPE_ICON = {
+			Toggle = "toggle-right", Slider = "sliders-horizontal", Button = "mouse-pointer-click", Dropdown = "chevron-down",
+			Selector = "chevron-down", Chip = "check", Input = "text-cursor-input", Stepper = "plus", Keybind = "keyboard",
+			Colorpicker = "palette",
+		}
+
+		local function flash(frame)
+			if not frame or not frame.Parent then return end
+			local oc, ot = frame.BackgroundColor3, frame.BackgroundTransparency
+			frame.BackgroundColor3 = Stux.Theme.Accent
+			frame.BackgroundTransparency = 0.65
+			Tween(frame, 0.9, { BackgroundTransparency = ot }, Enum.EasingStyle.Quad)
+			task.delay(0.95, function()
+				if frame.Parent then frame.BackgroundColor3 = oc end
+			end)
+		end
+
+		local function reveal(e, tab, panel)
+			if panel then
+				panel:SetVisible(true)
+				if panel.SetFolded and panel.Folded then panel:SetFolded(false) end
+			end
+			if e.Section and e.Section.Open and e.Section.Opened == false then e.Section:Open() end
+			-- abre desplegables ocultos que contengan el elemento
+			local p = e.Frame.Parent
+			local stop = tab and tab.Page
+			while p and p ~= stop and p ~= Stux.Gui do
+				if p:IsA("GuiObject") and p.Visible == false then p.Visible = true end
+				p = p.Parent
+			end
+			if tab then
+				win:SelectTab(tab)
+				task.delay(0.15, function()
+					local page = tab.Page
+					if page and e.Frame.Parent then
+						local y = e.Frame.AbsolutePosition.Y - page.AbsolutePosition.Y + page.CanvasPosition.Y - 20
+						page.CanvasPosition = Vector2.new(0, math.max(0, y))
+					end
+				end)
+			end
+			task.delay(0.2, function() flash(e.Frame) end)
+		end
+
+		local function clearRows()
+			for _, r in ipairs(resRows) do r:Destroy() end
+			table.clear(resRows)
+		end
+
+		local function showResults(on)
+			resPage.Visible = on
+			if on then
+				win.CurrentPage = resPage
+				for _, t in ipairs(win.Tabs) do t.Page.Visible = false end
+			else
+				local tab = win.CurrentTab
+				if tab then
+					win.CurrentPage = tab.Page
+					tab.Page.Visible = true
+				end
+			end
+		end
+
+		local function addRow(e, label, tab, panel, order)
+			local row = New("TextButton", {
+				Text = "", AutoButtonColor = false, Theme = { BackgroundColor3 = "Surface" },
+				Size = UDim2.new(1, 0, 0, 40), LayoutOrder = order, Parent = resPage,
+			}, { Corner(10), Stroke() })
+			local ic = Icon(row, TYPE_ICON[e.Obj.Type or ""] or "search", "search", 16, "Accent")
+			ic.AnchorPoint, ic.Position = Vector2.new(0, 0.5), UDim2.new(0, 14, 0.5, 0)
+			Label({
+				Text = tostring(e.Obj.Title), Font = F_BOLD, TextSize = 13, TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(40, 5), Size = UDim2.new(1, -52, 0, 16), Parent = row,
+			})
+			Label({
+				Text = label, Font = F_REG, TextSize = 11, Theme = { TextColor3 = "SubText" },
+				TextTruncate = Enum.TextTruncate.AtEnd, Position = UDim2.fromOffset(40, 21), Size = UDim2.new(1, -52, 0, 14),
+				Parent = row,
+			})
+			row.MouseEnter:Connect(function() Tween(row, 0.15, { BackgroundTransparency = Stux.Theme.T.Hover }) end)
+			row.MouseLeave:Connect(function() Tween(row, 0.15, { BackgroundTransparency = Stux.Theme.T.Surface }) end)
+			row.MouseButton1Click:Connect(function()
+				searchBox.Text = ""
+				reveal(e, tab, panel)
+			end)
+			table.insert(resRows, row)
+		end
+
 		searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-			local tab = win.CurrentTab
-			if not tab then return end
-			local q = searchBox.Text:lower()
-			for _, e in ipairs(tab.Elements) do
-				local t = tostring(e.Obj.Title or ""):lower() .. " " .. tostring(e.Obj.Desc or ""):lower()
-				local match = q == "" or t:find(q, 1, true) ~= nil
-				if match then
-					if e.SearchHidden then e.SearchHidden = false; e.Frame.Visible = true end
-				elseif e.Frame.Visible then
-					e.SearchHidden = true
-					e.Frame.Visible = false
+			local q = searchBox.Text:lower():gsub("^%s+", ""):gsub("%s+$", "")
+			clearRows()
+			if q == "" then showResults(false) return end
+			showResults(true)
+			local n = 0
+			local function scan(list, tab, panel, where)
+				for _, e in ipairs(list) do
+					local title = tostring(e.Obj.Title or "")
+					if title ~= "" and n < 40 then
+						local hay = (title .. " " .. tostring(e.Obj.Desc or "")):lower()
+						if hay:find(q, 1, true) then
+							n = n + 1
+							local label = where
+							if e.Section and e.Section.Title then label = where .. "  /  " .. tostring(e.Section.Title) end
+							addRow(e, label, tab, panel, n)
+						end
+					end
 				end
 			end
-			for _, sec in ipairs(tab.Sections) do
-				local any = false
-				for _, e in ipairs(tab.Elements) do
-					if e.Section == sec and not e.SearchHidden then any = true break end
-				end
-				if q == "" or any then
-					if sec.SearchHidden then sec.SearchHidden = false; sec.Frame.Visible = true end
-				elseif sec.Frame.Visible then
-					sec.SearchHidden = true
-					sec.Frame.Visible = false
-				end
-				if q ~= "" and any and sec.Open then sec:Open() end
-			end
+			for _, tab in ipairs(win.Tabs) do scan(tab.Elements, tab, nil, tab.Title) end
+			for _, pn in ipairs(win.FloatPanels or {}) do scan(pn.Tab.Elements, nil, pn, "Panel: " .. tostring(pn.Title)) end
+			resHead.Text = n == 0 and "No results" or ("Results  (" .. n .. ")")
 		end)
 		win.SearchBox = searchBox
 	end
@@ -2616,6 +2710,9 @@ function Window:CreateFloat(name, o)
 		Frame = frame, UIScale = scale, Name = name, Title = name, _toggles = {}, visible = false, Folded = false,
 		DefaultPos = pos,
 	}, Elements)
+
+	win.FloatPanels = win.FloatPanels or {}
+	table.insert(win.FloatPanels, panel)
 
 	function panel:GetVisible() return panel.visible end
 	function panel:SetVisible(v)
