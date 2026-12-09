@@ -1699,7 +1699,12 @@ function Stux:CreateWindow(cfg)
 		grip.InputBegan:Connect(function(i)
 			if isPress(i) then resizing, startIn, startSize = true, i.Position, root.Size end
 		end)
-		table.insert(win.Conns, UIS.InputEnded:Connect(function(i) if isPress(i) then resizing = false end end))
+		table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
+			if isPress(i) and resizing then
+				resizing = false
+				win:_set("main/size", { root.Size.X.Offset, root.Size.Y.Offset })
+			end
+		end))
 		table.insert(win.Conns, UIS.InputChanged:Connect(function(i)
 			if resizing and isMove(i) then
 				local d = (i.Position - startIn) / scale.Scale
@@ -1711,7 +1716,16 @@ function Stux:CreateWindow(cfg)
 		end))
 	end
 
-	Draggable(top, root, win.Conns)
+	win.Root = root
+	local mainDrag = Draggable(top, root, win.Conns)
+	table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
+		if isPress(i) and mainDrag.Moved then
+			task.delay(0.1, function()
+				local p = root.Position
+				win:_set("main/pos", { p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset })
+			end)
+		end
+	end))
 
 	-- Burbuja minimizada -------------------------------------------------
 	local bubble = New("TextButton", {
@@ -1722,6 +1736,14 @@ function Stux:CreateWindow(cfg)
 	Icon(bubble, cfg.Icon, "zap", 22, "Accent")
 	local bScale = New("UIScale", { Parent = bubble })
 	local bDrag = Draggable(bubble, bubble, win.Conns)
+	table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
+		if isPress(i) and bDrag.Moved then
+			task.delay(0.1, function()
+				local p = bubble.Position
+				win:_set("bubble/pos", { p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset })
+			end)
+		end
+	end))
 	win.Bubble = bubble
 
 	-- Animaciones de mostrar/ocultar ------------------------------------
@@ -3410,6 +3432,14 @@ function Window:_restore()
 	if sc then
 		self.BaseScale = sc
 	end
+	local mp, ms, bp = self:_get("main/pos", nil), self:_get("main/size", nil), self:_get("bubble/pos", nil)
+	if self.Root then
+		if type(ms) == "table" and ms[1] then
+			self.Root.Size = UDim2.fromOffset(math.clamp(ms[1], 460, 1100), math.clamp(ms[2], 300, 800))
+		end
+		if type(mp) == "table" and mp[4] then self.Root.Position = UDim2.new(mp[1], mp[2], mp[3], mp[4]) end
+	end
+	if type(bp) == "table" and bp[4] and self.Bubble then self.Bubble.Position = UDim2.new(bp[1], bp[2], bp[3], bp[4]) end
 	local ps = tonumber(self:_get("panelscale", nil))
 	if ps then self.PanelScale = math.clamp(ps, 0.5, 1.5) end
 	local tk = self:_get("togglekey", nil)
