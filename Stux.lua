@@ -1512,7 +1512,7 @@ function Stux:CreateWindow(cfg)
 		Tabs = {}, Conns = {}, Order = 0, TabOrder = 0, Visible = true, Minimized = false,
 		ToggleKey = cfg.ToggleKey or Enum.KeyCode.RightControl, Folder = cfg.Folder or cfg.Title or "Stux",
 		Title = cfg.Title or "Stux", OnDestroyFns = {},
-		_hooks = {}, _destroyHooks = {}, Cfg = {}, ConfigFile = cfg.ConfigFile, Alive = true,
+		PanelScale = 1, _hooks = {}, _destroyHooks = {}, Cfg = {}, ConfigFile = cfg.ConfigFile, Alive = true,
 		ShowButton = cfg.ShowButton ~= false, GlassExtra = tonumber(cfg.Transparency) or 0, Extras = {},
 	}, Window)
 	self.Window = win
@@ -2800,7 +2800,10 @@ function Window:CreateFloat(name, o)
 	table.insert(Refreshers, function() if frame.Parent and frame.Visible then glass() end end)
 	local outline = Stroke("Stroke", 1)
 	outline.Parent = frame
-	local scale = New("UIScale", { Scale = win.BaseScale, Parent = frame })
+	local mulKey = "mul/float/" .. tostring(name)
+	local mul = math.clamp(tonumber(win:_get(mulKey, 1)) or 1, 0.6, 1.8)
+	local function S() return win.BaseScale * win.PanelScale * mul end
+	local scale = New("UIScale", { Scale = S(), Parent = frame })
 	table.insert(win.Extras, frame)
 	table.insert(win.Floats, frame)
 
@@ -2869,6 +2872,16 @@ function Window:CreateFloat(name, o)
 	}, { List(3), Pad(8, 10, 8, 8) })
 	local fold = Collapser(bodyClip, body, true)
 
+	-- asa "///" para cambiar el tamano de este panel
+	local footer = New("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 14), LayoutOrder = 9999, Parent = body })
+	local grip = New("TextButton", {
+		Text = "///", AutoButtonColor = false, BackgroundTransparency = 1, Font = F_BOLD, TextSize = 12,
+		Theme = { TextColor3 = "SubText" }, TextTransparency = 0.35, AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(34, 14), Parent = footer,
+	})
+	grip.MouseEnter:Connect(function() Tween(grip, 0.15, { TextColor3 = Stux.Theme.Accent, TextTransparency = 0 }) end)
+	grip.MouseLeave:Connect(function() Tween(grip, 0.2, { TextColor3 = Stux.Theme.SubText, TextTransparency = 0.35 }) end)
+
 	local panel = setmetatable({
 		Container = body, Window = win, Tab = { Elements = {}, Sections = {} }, Compact = true,
 		Frame = frame, UIScale = scale, Name = name, Title = name, _toggles = {}, visible = false, Folded = false,
@@ -2888,17 +2901,17 @@ function Window:CreateFloat(name, o)
 			-- aparece: escala + desliza + funde el cristal
 			local target = math.clamp(Stux.Theme.T.Main + win.GlassExtra, 0, 1)
 			frame.Visible = true
-			scale.Scale = 0.9 * win.BaseScale
+			scale.Scale = 0.9 * S()
 			frame.BackgroundTransparency = 1
 			outline.Transparency = 1
 			local base = frame.Position
 			frame.Position = UDim2.new(base.X.Scale, base.X.Offset, base.Y.Scale, base.Y.Offset + 14)
-			Tween(scale, 0.38, { Scale = win.BaseScale }, Enum.EasingStyle.Back)
+			Tween(scale, 0.38, { Scale = S() }, Enum.EasingStyle.Back)
 			Tween(frame, 0.32, { Position = base, BackgroundTransparency = target }, Enum.EasingStyle.Quint)
 			Tween(outline, 0.32, { Transparency = Stux.Theme.T.Stroke })
 		else
 			local base = frame.Position
-			Tween(scale, 0.2, { Scale = 0.92 * win.BaseScale }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+			Tween(scale, 0.2, { Scale = 0.92 * S() }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 			Tween(frame, 0.2, { Position = UDim2.new(base.X.Scale, base.X.Offset, base.Y.Scale, base.Y.Offset + 10), BackgroundTransparency = 1 },
 				Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 			Tween(outline, 0.2, { Transparency = 1 })
@@ -2922,6 +2935,14 @@ function Window:CreateFloat(name, o)
 		Tween(foldIc, instant and 0 or 0.3, { Rotation = v and 180 or 0 }, Enum.EasingStyle.Back)
 		win:_set(minKey, v)
 	end
+	function panel:ApplyScale(instant)
+		Tween(scale, instant and 0 or 0.25, { Scale = S() }, Enum.EasingStyle.Quint)
+	end
+	function panel:SetSize(m)
+		mul = math.clamp(tonumber(m) or 1, 0.6, 1.8)
+		win:_set(mulKey, mul)
+		panel:ApplyScale()
+	end
 	function panel:SetTitle(t) panel.Title = t; titleLbl.Text = t end
 	function panel:Destroy() panel.visible = false; frame:Destroy() end
 
@@ -2931,6 +2952,21 @@ function Window:CreateFloat(name, o)
 	end)
 	foldBtn.MouseButton1Click:Connect(function() panel:SetFolded(not panel.Folded) end)
 	if win:_get(minKey, false) == true then panel:SetFolded(true, true) end
+
+	-- arrastrar la asa cambia el tamano del panel (guarda al soltar)
+	local gDrag, gX, gW, gMul
+	grip.InputBegan:Connect(function(i)
+		if isPress(i) then gDrag, gX, gW, gMul = true, i.Position.X, math.max(frame.AbsoluteSize.X, 1), mul end
+	end)
+	table.insert(win.Conns, UIS.InputChanged:Connect(function(i)
+		if gDrag and isMove(i) then
+			mul = math.clamp(gMul * (gW + (i.Position.X - gX)) / gW, 0.6, 1.8)
+			scale.Scale = S()
+		end
+	end))
+	table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
+		if gDrag and isPress(i) then gDrag = false; win:_set(mulKey, mul) end
+	end))
 
 	-- arrastre: el panel se levanta un poco mientras se mueve
 	local drag = Draggable(header, frame, win.Conns)
@@ -2981,7 +3017,7 @@ function Window:CreateStealBar(o)
 		Name = "StealBar", BackgroundTransparency = 1, Size = UDim2.fromOffset(W, H), Position = pos,
 		Visible = false, Parent = Stux.Gui,
 	})
-	local scale = New("UIScale", { Scale = win.BaseScale, Parent = holder })
+	local scale = New("UIScale", { Scale = win.BaseScale * win.PanelScale, Parent = holder })
 	table.insert(win.Extras, holder)
 
 	-- soft glow behind the pill (turns green when a steal completes)
@@ -3105,9 +3141,9 @@ function Window:CreateStealBar(o)
 		-- the status dot glides to the new theme color; a tiny pop shows the change
 		Tween(dot, 0.3, { BackgroundColor3 = colorFor(state) })
 		if bar.visible then
-			Tween(scale, 0.1, { Scale = win.BaseScale * 1.05 })
+			Tween(scale, 0.1, { Scale = win.BaseScale * win.PanelScale * 1.05 })
 			task.delay(0.12, function()
-				if holder.Parent and bar.visible then Tween(scale, 0.25, { Scale = win.BaseScale }, Enum.EasingStyle.Back) end
+				if holder.Parent and bar.visible then Tween(scale, 0.25, { Scale = win.BaseScale * win.PanelScale }, Enum.EasingStyle.Back) end
 			end)
 		end
 	end)
@@ -3168,10 +3204,10 @@ function Window:CreateStealBar(o)
 		bar.visible = v
 		if v then
 			holder.Visible = true
-			scale.Scale = 0.9 * win.BaseScale
-			Tween(scale, 0.28, { Scale = win.BaseScale }, Enum.EasingStyle.Back)
+			scale.Scale = 0.9 * win.BaseScale * win.PanelScale
+			Tween(scale, 0.28, { Scale = win.BaseScale * win.PanelScale }, Enum.EasingStyle.Back)
 		else
-			Tween(scale, 0.12, { Scale = 0.9 * win.BaseScale })
+			Tween(scale, 0.12, { Scale = 0.9 * win.BaseScale * win.PanelScale })
 			task.delay(0.13, function() if not bar.visible then holder.Visible = false end end)
 		end
 	end
@@ -3204,6 +3240,9 @@ function Window:CreateStealBar(o)
 			end
 		end)
 	end
+	function bar:ApplyScale() Tween(scale, 0.25, { Scale = win.BaseScale * win.PanelScale }, Enum.EasingStyle.Quint) end
+	win.StealBars = win.StealBars or {}
+	table.insert(win.StealBars, bar)
 	function bar:Destroy() holder:Destroy() end
 
 	-- animation while stealing (pulse, shimmer, blinking dot)
@@ -3335,6 +3374,8 @@ function Window:_restore()
 	if sc then
 		self.BaseScale = sc
 	end
+	local ps = tonumber(self:_get("panelscale", nil))
+	if ps then self.PanelScale = math.clamp(ps, 0.5, 1.5) end
 	local tk = self:_get("togglekey", nil)
 	if tk and Enum.KeyCode[tk] then self.ToggleKey = Enum.KeyCode[tk] end
 end
@@ -3354,6 +3395,18 @@ function Window:SetScale(s)
 	self.BaseScale = s
 	local sc = self.Main.Parent:FindFirstChildOfClass("UIScale")
 	if sc then Tween(sc, 0.2, { Scale = s }) end
+	self:_applyPanelScales()
+end
+
+-- tamano general de todos los paneles flotantes y la steal bar (0.5 a 1.5)
+function Window:_applyPanelScales()
+	for _, pn in ipairs(self.FloatPanels or {}) do if pn.ApplyScale then pn:ApplyScale() end end
+	for _, sb in ipairs(self.StealBars or {}) do if sb.ApplyScale then sb:ApplyScale() end end
+end
+function Window:SetPanelScale(v)
+	self.PanelScale = math.clamp(tonumber(v) or 1, 0.5, 1.5)
+	self:_set("panelscale", self.PanelScale)
+	self:_applyPanelScales()
 end
 
 function Window:Destroy()
@@ -3413,6 +3466,10 @@ function Window:BuildSettings(cfg)
 	ui:CreateSlider({
 		Name = "Scale", Min = 60, Max = 130, Default = math.floor(win.BaseScale * 100 + 0.5), Increment = 5,
 		Callback = function(v) if win._building then return end win:SetScale(v / 100); win:_set("scale", v / 100) end,
+	})
+	ui:CreateSlider({
+		Name = "Panel size", Min = 50, Max = 150, Default = math.floor(win.PanelScale * 100 + 0.5), Increment = 5,
+		Callback = function(v) if win._building then return end win:SetPanelScale(v / 100) end,
 	})
 	ui:Keybind({
 		Title = "Toggle key", Value = typeof(win.ToggleKey) == "EnumItem" and win.ToggleKey.Name or tostring(win.ToggleKey),
