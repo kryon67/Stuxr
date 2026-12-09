@@ -1,7 +1,7 @@
 # Stux UI
 
-Librería de interfaz para Roblox con diseño propio: borde con brillo animado, sidebar con pestañas,
-buscador, burbuja al minimizar, notificaciones, 5 temas y guardado de configuraciones.
+Librería de interfaz para Roblox con diseño glass: ventana translúcida con desenfoque del fondo, sidebar con
+pestañas, buscador, burbuja al minimizar, notificaciones, 5 temas y guardado de configuraciones.
 Todos los iconos son [Lucide](https://lucide.dev) (sin emojis).
 
 ## Cargar
@@ -66,13 +66,22 @@ Window:SaveConfig("nombre") / Window:LoadConfig("nombre") / Window:ListConfigs()
 Window:Minimize() / Window:Open() / Window:Toggle() / Window:Destroy()
 ```
 
+## Cristal (glass)
+
+La ventana es translúcida y desenfoca lo que hay detrás (un `BlurEffect` en `Lighting` que se quita al
+cerrar o destruir la ventana).
+
+```lua
+Stux:CreateWindow({ Title = "Mi Hub", Blur = true, BlurSize = 16 })  -- Blur = false lo desactiva
+```
+
 ## Temas
 
 `Midnight`, `Ocean`, `Rose`, `Emerald`, `Light`.
 
 ```lua
 Stux:SetTheme("Ocean")
-Stux:AddTheme({ Name = "Mio", Background = Color3.fromHex("#000000"), --[[ Sidebar, Surface, Hover, Field, Stroke, Text, SubText, Accent, Accent2, OnAccent ]] })
+Stux:AddTheme({ Name = "Mio", Background = Color3.fromHex("#000000"), --[[ Sidebar, Surface, Hover, Field, Stroke, Text, SubText, Accent, Accent2, OnAccent y T (transparencias por capa) ]] })
 ```
 
 ## Licencia

@@ -8,6 +8,7 @@ local Window = Stux:CreateWindow({
 	Theme = "Midnight",                 -- Midnight | Ocean | Rose | Emerald | Light
 	Folder = "StuxHub",                 -- carpeta para configs
 	ToggleKey = Enum.KeyCode.RightShift,
+	Blur = true,                        -- desenfoque de fondo (efecto cristal)
 })
 
 Stux:Notify({ Title = "Stux cargado", Content = "Pulsa RightShift para ocultar o mostrar.", Icon = "bell", Duration = 5 })

@@ -51,47 +51,42 @@ local F_BLACK = pickFont("BuilderSansExtraBold", "GothamBlack")
 ----------------------------------------------------------------------
 local function hex(h) return Color3.fromHex(h) end
 
-Stux.Themes.Midnight = {
-	Name = "Midnight",
-	Background = hex("#0D0E13"), Sidebar = hex("#111219"), Surface = hex("#171922"),
-	Hover = hex("#1E2130"), Field = hex("#0F1017"), Stroke = hex("#262A3B"),
-	Text = hex("#F1F2F8"), SubText = hex("#8A8EA8"),
-	Accent = hex("#8B5CF6"), Accent2 = hex("#22D3EE"), OnAccent = hex("#FFFFFF"),
-}
-Stux.Themes.Ocean = {
-	Name = "Ocean",
-	Background = hex("#08111A"), Sidebar = hex("#0B1620"), Surface = hex("#101E2A"),
-	Hover = hex("#162937"), Field = hex("#0A141D"), Stroke = hex("#1F3547"),
-	Text = hex("#EAF6FF"), SubText = hex("#7C9EB5"),
-	Accent = hex("#0EA5E9"), Accent2 = hex("#34D399"), OnAccent = hex("#FFFFFF"),
-}
-Stux.Themes.Rose = {
-	Name = "Rose",
-	Background = hex("#130C0F"), Sidebar = hex("#180F13"), Surface = hex("#21141A"),
-	Hover = hex("#2B1A22"), Field = hex("#150D11"), Stroke = hex("#3A2430"),
-	Text = hex("#FFF0F4"), SubText = hex("#B28797"),
-	Accent = hex("#F43F5E"), Accent2 = hex("#F59E0B"), OnAccent = hex("#FFFFFF"),
-}
-Stux.Themes.Emerald = {
-	Name = "Emerald",
-	Background = hex("#0A100D"), Sidebar = hex("#0D1511"), Surface = hex("#121D17"),
-	Hover = hex("#18271F"), Field = hex("#0B120E"), Stroke = hex("#22362B"),
-	Text = hex("#ECFDF3"), SubText = hex("#80A390"),
-	Accent = hex("#10B981"), Accent2 = hex("#A3E635"), OnAccent = hex("#04140C"),
-}
+-- Cada tema define colores y la transparencia (T) de cada capa de vidrio.
+local DarkT  = { Main = 0.20, Side = 0.80, Surface = 0.94, Hover = 0.88, Field = 0.55, Stroke = 0.88, StrokeLine = 0.92, Overlay = 0.45 }
+local LightT = { Main = 0.12, Side = 0.55, Surface = 0.40, Hover = 0.15, Field = 0.45, Stroke = 0.90, StrokeLine = 0.92, Overlay = 0.55 }
+
+local function dark(name, bg, accent, accent2)
+	return {
+		Name = name, T = DarkT,
+		Background = hex(bg), Sidebar = Color3.new(0, 0, 0), Surface = Color3.new(1, 1, 1),
+		Hover = Color3.new(1, 1, 1), Field = Color3.new(0, 0, 0), Stroke = Color3.new(1, 1, 1),
+		Text = hex("#F5F6FA"), SubText = hex("#9DA2B8"),
+		Accent = hex(accent), Accent2 = hex(accent2), OnAccent = hex("#FFFFFF"),
+	}
+end
+
+Stux.Themes.Midnight = dark("Midnight", "#0C0D14", "#8B7CFF", "#C084FC")
+Stux.Themes.Ocean    = dark("Ocean",    "#07111A", "#38BDF8", "#22D3EE")
+Stux.Themes.Rose     = dark("Rose",     "#150B10", "#FB7185", "#F472B6")
+Stux.Themes.Emerald  = dark("Emerald",  "#08110D", "#34D399", "#A3E635")
+Stux.Themes.Emerald.OnAccent = hex("#04140C")
 Stux.Themes.Light = {
-	Name = "Light",
-	Background = hex("#F4F5FA"), Sidebar = hex("#ECEEF5"), Surface = hex("#FFFFFF"),
-	Hover = hex("#F0F1F8"), Field = hex("#F4F5FA"), Stroke = hex("#DCDEEA"),
-	Text = hex("#15161D"), SubText = hex("#6B6F86"),
-	Accent = hex("#7C3AED"), Accent2 = hex("#06B6D4"), OnAccent = hex("#FFFFFF"),
+	Name = "Light", T = LightT,
+	Background = hex("#F4F5FA"), Sidebar = Color3.new(1, 1, 1), Surface = Color3.new(1, 1, 1),
+	Hover = Color3.new(1, 1, 1), Field = Color3.new(1, 1, 1), Stroke = Color3.new(0, 0, 0),
+	Text = hex("#14151C"), SubText = hex("#5B6076"),
+	Accent = hex("#6366F1"), Accent2 = hex("#8B5CF6"), OnAccent = hex("#FFFFFF"),
 }
 
 Stux.Theme = Stux.Themes.Midnight
 
-local Registry = setmetatable({}, { __mode = "k" })   -- obj -> {prop = key}
-local Gradients = setmetatable({}, { __mode = "k" })  -- UIGradient -> true
-local Refreshers = {}                                 -- funciones que dependen del tema
+-- Capa de vidrio que recibe cada color de fondo con tema
+local ROLE_T = { Surface = "Surface", Field = "Field", Hover = "Hover", Stroke = "StrokeLine", Background = "Main", Sidebar = "Side" }
+
+local Registry = setmetatable({}, { __mode = "k" })    -- obj -> {prop = colorKey}
+local TRegistry = setmetatable({}, { __mode = "k" })   -- obj -> {prop = transparencyKey}
+local Gradients = setmetatable({}, { __mode = "k" })
+local Refreshers = {}
 
 local function Bind(o, prop, key)
 	Registry[o] = Registry[o] or {}
@@ -99,8 +94,14 @@ local function Bind(o, prop, key)
 	o[prop] = Stux.Theme[key]
 end
 
+local function BindT(o, prop, key)
+	TRegistry[o] = TRegistry[o] or {}
+	TRegistry[o][prop] = key
+	o[prop] = Stux.Theme.T[key]
+end
+
 local function AccentSeq()
-	return ColorSequence.new(Stux.Theme.Accent, Stux.Theme.Accent2)
+	return ColorSequence.new(Stux.Theme.Accent)
 end
 
 local function BindGradient(g)
@@ -120,6 +121,13 @@ function Stux:SetTheme(name)
 			end
 		end
 	end
+	for o, props in pairs(TRegistry) do
+		if o.Parent then
+			for p, key in pairs(props) do
+				pcall(function() o[p] = t.T[key] end)
+			end
+		end
+	end
 	for g in pairs(Gradients) do
 		if g.Parent then g.Color = AccentSeq() end
 	end
@@ -129,6 +137,7 @@ function Stux:SetTheme(name)
 end
 
 function Stux:AddTheme(t)
+	t.T = t.T or DarkT
 	self.Themes[t.Name] = t
 	return t
 end
@@ -143,6 +152,7 @@ function Stux:OnThemeChange(fn) self.OnThemeChangeFunction = fn end
 local function New(class, props, children)
 	local o = Instance.new(class)
 	local parent
+	local themed = props and props.Theme
 	for k, v in pairs(props or {}) do
 		if k == "Parent" then
 			parent = v
@@ -150,6 +160,13 @@ local function New(class, props, children)
 			for p, key in pairs(v) do Bind(o, p, key) end
 		else
 			o[k] = v
+		end
+	end
+	if themed then
+		if class == "UIStroke" and themed.Color == "Stroke" and props.Transparency == nil then
+			BindT(o, "Transparency", "Stroke")
+		elseif ROLE_T[themed.BackgroundColor3 or ""] and props.BackgroundTransparency == nil then
+			BindT(o, "BackgroundTransparency", ROLE_T[themed.BackgroundColor3])
 		end
 	end
 	for _, c in ipairs(children or {}) do c.Parent = o end
@@ -166,10 +183,11 @@ end
 local function Corner(r) return New("UICorner", { CornerRadius = UDim.new(0, r or 10) }) end
 
 local function Stroke(key, thick, trans)
+	local themed = (key == nil or key == "Stroke")
 	return New("UIStroke", {
 		Theme = { Color = key or "Stroke" },
 		Thickness = thick or 1,
-		Transparency = trans or 0,
+		Transparency = (not themed) and (trans or 0) or nil,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	})
 end
@@ -321,10 +339,10 @@ function Stux:Notify(cfg)
 		AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = notifyOrder, Parent = NotifyHolder,
 	})
 	local card = New("Frame", {
-		Theme = { BackgroundColor3 = "Surface" }, Size = UDim2.new(1, 0, 0, 0),
+		Theme = { BackgroundColor3 = "Background" }, Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(340, 0),
 		ClipsDescendants = true, ZIndex = 201, Parent = wrap,
-	}, { Corner(14), Stroke("Stroke", 1, 0) })
+	}, { Corner(12), Stroke() })
 	New("Frame", {
 		Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
 		ZIndex = 202, Parent = card,
@@ -458,7 +476,7 @@ local function Card(self, cfg, rightWidth, clickable)
 		Theme = { BackgroundColor3 = "Surface" }, Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder(window),
 		ClipsDescendants = true, Parent = self.Container,
-	}, { Corner(12), Stroke("Stroke", 1, 0.15), Pad(11, 11, 14, 12), List(10) })
+	}, { Corner(10), Stroke(), Pad(9, 9, 12, 10), List(8) })
 	if clickable then
 		card.Text = ""
 		card.AutoButtonColor = false
@@ -498,8 +516,8 @@ local function Card(self, cfg, rightWidth, clickable)
 	end
 
 	if clickable then
-		card.MouseEnter:Connect(function() Tween(card, 0.18, { BackgroundColor3 = Stux.Theme.Hover }) end)
-		card.MouseLeave:Connect(function() Tween(card, 0.18, { BackgroundColor3 = Stux.Theme.Surface }) end)
+		card.MouseEnter:Connect(function() Tween(card, 0.18, { BackgroundTransparency = Stux.Theme.T.Hover }) end)
+		card.MouseLeave:Connect(function() Tween(card, 0.18, { BackgroundTransparency = Stux.Theme.T.Surface }) end)
 	end
 
 	local obj = { Frame = card, Title = cfg.Title, Desc = cfg.Desc, Locked = false }
@@ -566,7 +584,7 @@ function Elements:Section(cfg)
 		BackgroundColor3 = Color3.new(1, 1, 1), Parent = head,
 	}, { Corner(3), BindGradient(New("UIGradient")) })
 	local txt = Label({
-		Text = string.upper(cfg.Title or "Section"), Font = F_BLACK, TextSize = 12,
+		Text = string.upper(cfg.Title or "Section"), Font = F_BOLD, TextSize = 11,
 		Theme = { TextColor3 = "SubText" }, Position = UDim2.fromOffset(16, 0),
 		Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, Parent = head,
 	})
@@ -731,9 +749,9 @@ function Elements:Slider(cfg)
 		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 2, Parent = card,
 	})
 	local trackBg = New("Frame", {
-		Size = UDim2.new(1, 0, 0, 6), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
+		Size = UDim2.new(1, 0, 0, 4), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0),
 		Theme = { BackgroundColor3 = "Field" }, Parent = row,
-	}, { Corner(3), Stroke("Stroke", 1, 0.3) })
+	}, { Corner(2) })
 	local fill = New("Frame", {
 		Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), Parent = trackBg,
 	}, { Corner(3), BindGradient(New("UIGradient")) })
@@ -1186,8 +1204,8 @@ function Stux:CreateWindow(cfg)
 	end
 	if cfg.Theme and self.Themes[cfg.Theme] then self:SetTheme(cfg.Theme) end
 
-	local size = cfg.Size or (IsMobile and UDim2.fromOffset(540, 340) or UDim2.fromOffset(660, 450))
-	local sideW = cfg.SideBarWidth or (IsMobile and 150 or 190)
+	local size = cfg.Size or (IsMobile and UDim2.fromOffset(500, 320) or UDim2.fromOffset(620, 400))
+	local sideW = cfg.SideBarWidth or (IsMobile and 130 or 168)
 
 	local win = setmetatable({
 		Tabs = {}, Conns = {}, Order = 0, TabOrder = 0, Visible = true, Minimized = false,
@@ -1208,120 +1226,116 @@ function Stux:CreateWindow(cfg)
 	-- Sombra suave
 	New("ImageLabel", {
 		BackgroundTransparency = 1, Image = "rbxassetid://6014261993", ImageColor3 = Color3.new(0, 0, 0),
-		ImageTransparency = 0.45, ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(49, 49, 450, 450),
+		ImageTransparency = 0.6, ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(49, 49, 450, 450),
 		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.new(1, 70, 1, 70), ZIndex = 0, Parent = root,
+		Size = UDim2.new(1, 60, 1, 60), ZIndex = 0, Parent = root,
 	})
+
+	-- Desenfoque del fondo (efecto cristal)
+	win.BlurSize = cfg.BlurSize or 16
+	if cfg.Blur ~= false then
+		local ok, blur = pcall(function()
+			local b = Instance.new("BlurEffect")
+			b.Name = "StuxBlur"
+			b.Size = 0
+			b.Parent = game:GetService("Lighting")
+			return b
+		end)
+		if ok then
+			win.Blur = blur
+			Tween(blur, 0.6, { Size = win.BlurSize })
+		end
+	end
 
 	local main = New("Frame", {
 		Theme = { BackgroundColor3 = "Background" }, Size = UDim2.fromScale(1, 1),
 		ClipsDescendants = true, Parent = root,
-	}, { Corner(18) })
+	}, { Corner(16), Stroke("Stroke", 1) })
 	win.Main = main
 
-	-- Borde con brillo animado
-	local glow = New("UIStroke", { Thickness = 1.5, Color = Color3.new(1, 1, 1), Parent = main })
-	local glowGrad = New("UIGradient", { Parent = glow })
-	local function glowSeq()
-		glowGrad.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Stux.Theme.Accent),
-			ColorSequenceKeypoint.new(0.5, Stux.Theme.Stroke),
-			ColorSequenceKeypoint.new(1, Stux.Theme.Accent2),
-		})
-	end
-	glowSeq()
-	table.insert(Refreshers, glowSeq)
-	table.insert(win.Conns, RunService.RenderStepped:Connect(function(dt)
-		glowGrad.Rotation = (glowGrad.Rotation + dt * 35) % 360
-	end))
+	-- Brillo suave de cristal en la esquina superior izquierda
+	New("Frame", {
+		BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Parent = main,
+	}, { New("UIGradient", {
+		Rotation = 35,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.93), NumberSequenceKeypoint.new(0.45, 1), NumberSequenceKeypoint.new(1, 1),
+		}),
+	}) })
 
-	-- Aurora de fondo (toque decorativo)
-	local aurora = New("Frame", {
-		BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 170), Parent = main,
-	}, { New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0, 1) }) })
-	local function auroraColor()
-		aurora.BackgroundColor3 = Stux.Theme.Accent
-		aurora.BackgroundTransparency = Stux.Theme.Name == "Light" and 0.93 or 0.9
-	end
-	auroraColor()
-	table.insert(Refreshers, auroraColor)
-
-	-- Topbar ---------------------------------------------------------------
-	local top = New("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 58), Parent = main })
-	local logo = New("Frame", {
-		Size = UDim2.fromOffset(34, 34), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 16, 0.5, 0),
-		BackgroundColor3 = Color3.new(1, 1, 1), Parent = top,
-	}, { Corner(11), BindGradient(New("UIGradient", { Rotation = 45 })) })
-	Icon(logo, cfg.Icon, "zap", 20, "OnAccent")
+	-- Barra superior -----------------------------------------------------
+	local top = New("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52), Parent = main })
+	local logo = Icon(top, cfg.Icon, "zap", 20, "Accent")
+	logo.Position = UDim2.new(0, 28, 0.5, 0)
 
 	Label({
-		Text = win.Title, Font = F_BLACK, TextSize = 17, Position = UDim2.fromOffset(60, 11),
-		Size = UDim2.new(0, 220, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = top,
+		Text = win.Title, Font = F_BOLD, TextSize = 15, Position = UDim2.fromOffset(50, 8),
+		Size = UDim2.new(0, 200, 0, 20), TextTruncate = Enum.TextTruncate.AtEnd, Parent = top,
 	})
 	Label({
-		Text = cfg.Author or cfg.SubTitle or ("v" .. Stux.Version), Font = F_MED, TextSize = 12,
-		Theme = { TextColor3 = "SubText" }, Position = UDim2.fromOffset(60, 31), Size = UDim2.new(0, 220, 0, 16),
+		Text = cfg.Author or cfg.SubTitle or ("v" .. Stux.Version), Font = F_REG, TextSize = 11,
+		Theme = { TextColor3 = "SubText" }, Position = UDim2.fromOffset(50, 27), Size = UDim2.new(0, 200, 0, 14),
 		TextTruncate = Enum.TextTruncate.AtEnd, Parent = top,
 	})
 
 	local function topBtn(iconName, xOff)
 		local b = New("TextButton", {
-			Text = "", AutoButtonColor = false,
-			Theme = { BackgroundColor3 = "Surface" },
-			Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(1, 0.5),
+			Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(28, 28), AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, xOff, 0.5, 0), Parent = top,
-		}, { Corner(10), Stroke("Stroke", 1, 0.2) })
-		local ic = Icon(b, iconName, iconName, 16, "SubText")
-		b.MouseEnter:Connect(function() Tween(b, 0.15, { BackgroundColor3 = Stux.Theme.Hover }); Tween(ic, 0.15, { ImageColor3 = Stux.Theme.Text }) end)
-		b.MouseLeave:Connect(function() Tween(b, 0.15, { BackgroundColor3 = Stux.Theme.Surface }); Tween(ic, 0.15, { ImageColor3 = Stux.Theme.SubText }) end)
+		}, { Corner(8) })
+		Bind(b, "BackgroundColor3", "Hover")
+		local ic = Icon(b, iconName, iconName, 15, "SubText")
+		b.MouseEnter:Connect(function() Tween(b, 0.15, { BackgroundTransparency = Stux.Theme.T.Hover }); Tween(ic, 0.15, { ImageColor3 = Stux.Theme.Text }) end)
+		b.MouseLeave:Connect(function() Tween(b, 0.15, { BackgroundTransparency = 1 }); Tween(ic, 0.15, { ImageColor3 = Stux.Theme.SubText }) end)
 		return b
 	end
-	local closeBtn = topBtn("x", -14)
-	local minBtn = topBtn("minus", -50)
+	local closeBtn = topBtn("x", -12)
+	local minBtn = topBtn("minus", -44)
 
 	local searchBox
 	if not IsMobile or size.X.Offset > 500 then
 		local sFrame = New("Frame", {
-			Theme = { BackgroundColor3 = "Field" }, Size = UDim2.fromOffset(IsMobile and 130 or 190, 30),
-			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -90, 0.5, 0), Parent = top,
-		}, { Corner(10), Stroke("Stroke", 1, 0) })
-		Icon(sFrame, "search", "search", 14, "SubText").Position = UDim2.new(0, 17, 0.5, 0)
+			Theme = { BackgroundColor3 = "Field" }, Size = UDim2.fromOffset(IsMobile and 120 or 170, 28),
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -80, 0.5, 0), Parent = top,
+		}, { Corner(8), Stroke() })
+		Icon(sFrame, "search", "search", 13, "SubText").Position = UDim2.new(0, 16, 0.5, 0)
 		searchBox = New("TextBox", {
-			Text = "", PlaceholderText = "Buscar función...", Font = F_MED, TextSize = 13, BackgroundTransparency = 1,
+			Text = "", PlaceholderText = "Buscar...", Font = F_MED, TextSize = 12, BackgroundTransparency = 1,
 			ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
 			Theme = { TextColor3 = "Text", PlaceholderColor3 = "SubText" },
-			Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -36, 1, 0), Parent = sFrame,
+			Position = UDim2.fromOffset(30, 0), Size = UDim2.new(1, -38, 1, 0), Parent = sFrame,
 		})
 	end
 
 	New("Frame", {
-		Theme = { BackgroundColor3 = "Stroke" }, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 58),
-		Size = UDim2.new(1, 0, 0, 1), BackgroundTransparency = 0.3, Parent = main,
+		Theme = { BackgroundColor3 = "Stroke" }, BorderSizePixel = 0, Position = UDim2.fromOffset(0, 52),
+		Size = UDim2.new(1, 0, 0, 1), Parent = main,
 	})
 
-	-- Sidebar ------------------------------------------------------------
+	-- Barra lateral ------------------------------------------------------
 	local side = New("Frame", {
-		Theme = { BackgroundColor3 = "Sidebar" }, BackgroundTransparency = 0.25, BorderSizePixel = 0,
-		Position = UDim2.fromOffset(0, 59), Size = UDim2.new(0, sideW, 1, -59), Parent = main,
+		Theme = { BackgroundColor3 = "Sidebar" }, BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 53), Size = UDim2.new(0, sideW, 1, -53), Parent = main,
 	})
 	New("Frame", {
 		Theme = { BackgroundColor3 = "Stroke" }, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, 0, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundTransparency = 0.3, Parent = side,
+		Position = UDim2.new(1, 0, 0, 0), Size = UDim2.new(0, 1, 1, 0), Parent = side,
 	})
 	local tabList = New("ScrollingFrame", {
-		BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, -72),
+		BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, -62),
 		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 0, Parent = side,
-	}, { List(4), Pad(12, 12, 10, 10) })
+	}, { List(3), Pad(10, 10, 8, 8) })
 
 	-- Perfil
 	local profile = New("Frame", {
-		Theme = { BackgroundColor3 = "Surface" }, Size = UDim2.new(1, -20, 0, 52),
-		Position = UDim2.new(0, 10, 1, -62), Parent = side,
-	}, { Corner(12), Stroke("Stroke", 1, 0.2) })
+		Theme = { BackgroundColor3 = "Surface" }, Size = UDim2.new(1, -16, 0, 44),
+		Position = UDim2.new(0, 8, 1, -52), Parent = side,
+	}, { Corner(10), Stroke() })
 	local avatar = New("ImageLabel", {
-		Size = UDim2.fromOffset(34, 34), Position = UDim2.new(0, 9, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
-		Theme = { BackgroundColor3 = "Hover" }, Parent = profile,
-	}, { Corner(17) })
+		Size = UDim2.fromOffset(28, 28), Position = UDim2.new(0, 8, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
+		BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.85, Parent = profile,
+	}, { Corner(14) })
 	task.spawn(function()
 		local ok, img = pcall(function()
 			return Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
@@ -1329,24 +1343,24 @@ function Stux:CreateWindow(cfg)
 		if ok then avatar.Image = img end
 	end)
 	New("Frame", {
-		Size = UDim2.fromOffset(10, 10), Position = UDim2.new(0, 35, 0.5, 8), AnchorPoint = Vector2.new(0, 0.5),
+		Size = UDim2.fromOffset(8, 8), Position = UDim2.new(0, 28, 0.5, 9), AnchorPoint = Vector2.new(0, 0.5),
 		BackgroundColor3 = Color3.fromRGB(34, 197, 94), Parent = profile,
-	}, { Corner(5), Stroke("Surface", 2, 0) })
+	}, { Corner(4), New("UIStroke", { Thickness = 2, Color = Color3.fromRGB(14, 15, 22) }) })
 	Label({
-		Text = LocalPlayer.DisplayName, Font = F_BOLD, TextSize = 13, Position = UDim2.fromOffset(50, 9),
-		Size = UDim2.new(1, -58, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile,
+		Text = LocalPlayer.DisplayName, Font = F_BOLD, TextSize = 12, Position = UDim2.fromOffset(44, 6),
+		Size = UDim2.new(1, -50, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile,
 	})
 	Label({
-		Text = "@" .. LocalPlayer.Name, Font = F_REG, TextSize = 11, Theme = { TextColor3 = "SubText" },
-		Position = UDim2.fromOffset(50, 26), Size = UDim2.new(1, -58, 0, 15),
+		Text = "@" .. LocalPlayer.Name, Font = F_REG, TextSize = 10, Theme = { TextColor3 = "SubText" },
+		Position = UDim2.fromOffset(44, 22), Size = UDim2.new(1, -50, 0, 14),
 		TextTruncate = Enum.TextTruncate.AtEnd, Parent = profile,
 	})
 	if cfg.HideUser then profile.Visible = false; tabList.Size = UDim2.new(1, 0, 1, 0) end
 
 	-- Contenido ----------------------------------------------------------
 	local content = New("Frame", {
-		BackgroundTransparency = 1, Position = UDim2.fromOffset(sideW, 59),
-		Size = UDim2.new(1, -sideW, 1, -59), ClipsDescendants = true, Parent = main,
+		BackgroundTransparency = 1, Position = UDim2.fromOffset(sideW, 53),
+		Size = UDim2.new(1, -sideW, 1, -53), ClipsDescendants = true, Parent = main,
 	})
 	win.Content, win.TabList = content, tabList
 
@@ -1378,12 +1392,11 @@ function Stux:CreateWindow(cfg)
 
 	-- Burbuja minimizada -------------------------------------------------
 	local bubble = New("TextButton", {
-		Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(52, 52), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0, 60, 0.5, 0), BackgroundColor3 = Color3.new(1, 1, 1), Visible = false,
-		Parent = self.Gui,
-	}, { Corner(18), BindGradient(New("UIGradient", { Rotation = 45 })) })
-	New("UIStroke", { Thickness = 2, Color = Color3.new(1, 1, 1), Transparency = 0.7, Parent = bubble })
-	Icon(bubble, cfg.Icon, "zap", 24, "OnAccent")
+		Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(48, 48), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0, 60, 0.5, 0), Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.1,
+		Visible = false, Parent = self.Gui,
+	}, { Corner(16), Stroke() })
+	Icon(bubble, cfg.Icon, "zap", 22, "Accent")
 	local bScale = New("UIScale", { Parent = bubble })
 	local bDrag = Draggable(bubble, bubble, win.Conns)
 	win.Bubble = bubble
@@ -1394,10 +1407,12 @@ function Stux:CreateWindow(cfg)
 		Tween(bScale, 0.2, { Scale = 0 })
 		task.delay(0.2, function() if win.Visible then bubble.Visible = false end end)
 		root.Visible = true
+		if win.Blur then Tween(win.Blur, 0.35, { Size = win.BlurSize }) end
 		Tween(scale, 0.4, { Scale = win.BaseScale }, Enum.EasingStyle.Back)
 	end
 	function win:Close()
 		win.Visible = false
+		if win.Blur then Tween(win.Blur, 0.25, { Size = 0 }) end
 		Tween(scale, 0.25, { Scale = 0 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 		task.delay(0.25, function() if not win.Visible then root.Visible = false end end)
 	end
@@ -1469,21 +1484,14 @@ function Window:Tab(cfg)
 
 	local btn = New("TextButton", {
 		Text = "", AutoButtonColor = false, Theme = { BackgroundColor3 = "Hover" }, BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 40), LayoutOrder = (function() win.TabOrder = win.TabOrder + 1 return win.TabOrder end)(), Parent = win.TabList,
-	}, { Corner(11) })
-	local bar = New("Frame", {
-		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(3, 0),
-		BackgroundColor3 = Color3.new(1, 1, 1), Parent = btn,
-	}, { Corner(2), BindGradient(New("UIGradient", { Rotation = 90 })) })
-	local badge = New("Frame", {
-		Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0),
-		Theme = { BackgroundColor3 = "Surface" }, Parent = btn,
-	}, { Corner(8) })
-	local badgeGrad = BindGradient(New("UIGradient", { Rotation = 45, Enabled = false, Parent = badge }))
-	local ic = Icon(badge, cfg.Icon, "circle-dot", 15, "Text")
+		Size = UDim2.new(1, 0, 0, 34), LayoutOrder = (function() win.TabOrder = win.TabOrder + 1 return win.TabOrder end)(), Parent = win.TabList,
+	}, { Corner(9) })
+	local btnStroke = New("UIStroke", { Theme = { Color = "Stroke" }, Transparency = 1, Thickness = 1, Parent = btn })
+	local ic = Icon(btn, cfg.Icon, "circle-dot", 16, "SubText")
+	ic.Position = UDim2.new(0, 20, 0.5, 0)
 	local txt = Label({
-		Text = tab.Title, Font = F_BOLD, TextSize = 14, Theme = { TextColor3 = "SubText" },
-		Position = UDim2.fromOffset(44, 0), Size = UDim2.new(1, -50, 1, 0),
+		Text = tab.Title, Font = F_MED, TextSize = 13, Theme = { TextColor3 = "SubText" },
+		Position = UDim2.fromOffset(38, 0), Size = UDim2.new(1, -44, 1, 0),
 		TextTruncate = Enum.TextTruncate.AtEnd, Parent = btn,
 	})
 
@@ -1492,35 +1500,34 @@ function Window:Tab(cfg)
 		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3,
 		Theme = { ScrollBarImageColor3 = "Accent" }, ScrollingDirection = Enum.ScrollingDirection.Y,
 		Parent = win.Content,
-	}, { List(8), Pad(16, 18, 18, 18) })
+	}, { List(6), Pad(14, 16, 16, 16) })
 	local headerFrame = New("Frame", {
 		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = -1, Parent = page,
 	}, { List(2), Pad(0, 6, 0, 0) })
 	Label({
-		Text = tab.Title, Font = F_BLACK, TextSize = 24, Size = UDim2.new(1, 0, 0, 30), Parent = headerFrame,
+		Text = tab.Title, Font = F_BOLD, TextSize = 20, Size = UDim2.new(1, 0, 0, 26), Parent = headerFrame,
 	})
 	if cfg.Desc then
 		Label({
-			Text = cfg.Desc, Font = F_REG, TextSize = 13, Theme = { TextColor3 = "SubText" }, TextWrapped = true,
+			Text = cfg.Desc, Font = F_REG, TextSize = 12, Theme = { TextColor3 = "SubText" }, TextWrapped = true,
 			Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2, Parent = headerFrame,
 		})
 	end
 	tab.Container, tab.Page, tab.Button = page, page, btn
 
 	function tab:_render(on)
-		Tween(btn, 0.25, { BackgroundTransparency = on and 0 or 1 })
-		Tween(bar, 0.3, { Size = UDim2.fromOffset(3, on and 18 or 0) }, Enum.EasingStyle.Back)
+		local T = Stux.Theme.T
+		Tween(btn, 0.25, { BackgroundTransparency = on and T.Hover or 1 })
+		Tween(btnStroke, 0.25, { Transparency = on and T.Stroke or 1 })
 		Tween(txt, 0.25, { TextColor3 = on and Stux.Theme.Text or Stux.Theme.SubText })
-		badgeGrad.Enabled = on
-		badge.BackgroundColor3 = on and Color3.new(1, 1, 1) or Stux.Theme.Surface
-		Registry[badge] = on and {} or { BackgroundColor3 = "Surface" }
-		ic.ImageColor3 = on and Stux.Theme.OnAccent or Stux.Theme.Text
-		Registry[ic] = { ImageColor3 = on and "OnAccent" or "Text" }
+		Tween(ic, 0.25, { ImageColor3 = on and Stux.Theme.Accent or Stux.Theme.SubText })
+		Registry[ic] = { ImageColor3 = on and "Accent" or "SubText" }
+		Registry[txt] = { TextColor3 = on and "Text" or "SubText" }
 	end
 	table.insert(Refreshers, function() if btn.Parent then tab:_render(win.CurrentTab == tab) end end)
 
-	btn.MouseEnter:Connect(function() if win.CurrentTab ~= tab then Tween(btn, 0.15, { BackgroundTransparency = 0.5 }) end end)
+	btn.MouseEnter:Connect(function() if win.CurrentTab ~= tab then Tween(btn, 0.15, { BackgroundTransparency = Stux.Theme.T.Hover + 0.06 }) end end)
 	btn.MouseLeave:Connect(function() if win.CurrentTab ~= tab then Tween(btn, 0.15, { BackgroundTransparency = 1 }) end end)
 	btn.MouseButton1Click:Connect(function() win:SelectTab(tab) end)
 
@@ -1565,13 +1572,13 @@ function Window:Dialog(cfg)
 		Size = UDim2.fromScale(1, 1), ZIndex = 100, Parent = self.Main,
 	})
 	local box = New("Frame", {
-		Theme = { BackgroundColor3 = "Surface" }, AnchorPoint = Vector2.new(0.5, 0.5),
+		Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.05, AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(320, 0), AutomaticSize = Enum.AutomaticSize.Y,
 		ZIndex = 101, Parent = overlay,
 	}, { Corner(16), Stroke("Stroke", 1, 0), Pad(18), List(10) })
 	local sc = New("UIScale", { Scale = 0.85, Parent = box })
 	Label({
-		Text = cfg.Title or "Dialog", Font = F_BLACK, TextSize = 18, Size = UDim2.new(1, 0, 0, 22),
+		Text = cfg.Title or "Dialog", Font = F_BOLD, TextSize = 16, Size = UDim2.new(1, 0, 0, 22),
 		ZIndex = 102, LayoutOrder = 1, Parent = box,
 	})
 	if cfg.Content then
@@ -1619,6 +1626,7 @@ function Window:Destroy()
 	for _, c in ipairs(self.Conns) do pcall(function() c:Disconnect() end) end
 	self.Main.Parent:Destroy()
 	if self.Bubble then self.Bubble:Destroy() end
+	if self.Blur then self.Blur:Destroy() end
 	Stux.Window = nil
 end
 
