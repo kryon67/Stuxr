@@ -133,30 +133,58 @@ applyTheme(Stux.Themes.Stux)
 -- Capa de vidrio que recibe cada color de fondo con tema
 local ROLE_T = { Surface = "Surface", Field = "Field", Hover = "Hover", Stroke = "StrokeLine", Background = "Main", Sidebar = "Side" }
 
-local Registry = setmetatable({}, { __mode = "k" })    -- obj -> {prop = colorKey}
-local TRegistry = setmetatable({}, { __mode = "k" })   -- obj -> {prop = transparencyKey}
-local Gradients = setmetatable({}, { __mode = "k" })
+-- Themed objects are kept in STRONG tables. Weak tables lose objects that have no other Lua
+-- reference (anonymous frames, strokes, gradients), and those never changed color again.
+-- Entries are removed when the instance is destroyed.
+local Registry = {}    -- obj -> {prop = colorKey}
+local TRegistry = {}   -- obj -> {prop = transparencyKey}
+local Gradients = {}   -- gradient -> true
 local Refreshers = {}
+local tracked = {}
+
+local function track(o)
+	if tracked[o] then return end
+	tracked[o] = true
+	pcall(function()
+		local c
+		c = o.Destroying:Connect(function()
+			Registry[o], TRegistry[o], Gradients[o], tracked[o] = nil, nil, nil, nil
+			if c then c:Disconnect() end
+		end)
+	end)
+end
+
+-- Drops entries of instances that no longer have a parent (destroyed)
+local function pruneThemed()
+	for _, tbl in ipairs({ Registry, TRegistry, Gradients }) do
+		for o in pairs(tbl) do
+			if o.Parent == nil then tbl[o] = nil; tracked[o] = nil end
+		end
+	end
+end
 
 local function Bind(o, prop, key)
 	Registry[o] = Registry[o] or {}
 	Registry[o][prop] = key
+	track(o)
 	o[prop] = Stux.Theme[key]
 end
 
 local function BindT(o, prop, key)
 	TRegistry[o] = TRegistry[o] or {}
 	TRegistry[o][prop] = key
+	track(o)
 	o[prop] = Stux.Theme.T[key]
 end
 
-local function AccentSeq()
-	local a, b = Stux.Theme.Accent, Stux.Theme.Accent2
+local function AccentSeq(a, b)
+	a, b = a or Stux.Theme.Accent, b or Stux.Theme.Accent2
 	return ColorSequence.new({ ColorSequenceKeypoint.new(0, a), ColorSequenceKeypoint.new(0.5, b), ColorSequenceKeypoint.new(1, a) })
 end
 
 local function BindGradient(g)
 	Gradients[g] = true
+	track(g)
 	g.Color = AccentSeq()
 	return g
 end
@@ -178,27 +206,53 @@ do
 	end)
 end
 
+local themeToken = 0
 function Stux:SetTheme(name, noSave)
 	if type(name) == "table" then name = name[1] end
 	local t = self.Themes[name]
 	if not t then return false end
+	local oldA, oldB = Stux.Theme.Accent, Stux.Theme.Accent2
 	applyTheme(t)
+	pruneThemed()
+	-- the first apply (restoring the saved theme) is instant; picks made later glide
+	local instant = noSave == true
+	local info = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	for o, props in pairs(Registry) do
-		if o.Parent then
-			for p, key in pairs(props) do
-				pcall(function() o[p] = t[key] end)
+		for p, key in pairs(props) do
+			local v = t[key]
+			if v ~= nil then
+				if instant or typeof(v) ~= "Color3" then
+					pcall(function() o[p] = v end)
+				else
+					pcall(function() TweenService:Create(o, info, { [p] = v }):Play() end)
+				end
 			end
 		end
 	end
 	for o, props in pairs(TRegistry) do
-		if o.Parent then
-			for p, key in pairs(props) do
-				pcall(function() o[p] = t.T[key] end)
-			end
+		for p, key in pairs(props) do
+			pcall(function() o[p] = t.T[key] end)
 		end
 	end
-	for g in pairs(Gradients) do
-		if g.Parent then g.Color = AccentSeq() end
+	-- animated gradients: blend from the old accent pair to the new one
+	themeToken = themeToken + 1
+	local my = themeToken
+	local newA, newB = t.Accent, t.Accent2
+	if instant then
+		local seq = AccentSeq(newA, newB)
+		for g in pairs(Gradients) do pcall(function() g.Color = seq end) end
+	else
+		task.spawn(function()
+			local t0 = os.clock()
+			while themeToken == my do
+				local k = math.min((os.clock() - t0) / 0.3, 1)
+				local e = 1 - (1 - k) ^ 3
+				local seq = AccentSeq(oldA:Lerp(newA, e), oldB:Lerp(newB, e))
+				for g in pairs(Gradients) do pcall(function() g.Color = seq end) end
+				if k >= 1 then break end
+				RunService.Heartbeat:Wait()
+			end
+		end)
 	end
 	for _, fn in ipairs(Refreshers) do pcall(fn) end
 	local w = self.Window
@@ -2909,12 +2963,14 @@ function Window:CreateStealBar(o)
 	o = o or {}
 	local win = self
 	local touch = TOUCH_UI
-	local H = touch and 70 or 66
+	local H = touch and 36 or 32
 	local vp = viewport()
-	local W = math.clamp(tonumber(win:_get("size/StealBar", nil)) or o.Width or 330, 230, vp.X - 16)
-	local posKey, sizeKey = "pos/StealBar", "size/StealBar"
+	-- slim pill: never wider than 280 px, never wider than the screen
+	local W = math.clamp(tonumber(o.Width) or 250, math.min(200, vp.X - 16), math.max(math.min(280, vp.X - 16), 120))
+	local posKey = "pos/StealBar"
 
-	local defPos = UDim2.fromOffset(vp.X * 0.5 - W / 2, vp.Y * 0.84 - H)
+	-- default spot: top center, below the Roblox top bar (clear of joystick and jump button)
+	local defPos = UDim2.fromOffset(vp.X * 0.5 - W / 2, 52)
 	local pos = defPos
 	local saved = win:_get(posKey, nil)
 	if type(saved) == "table" and saved[1] then
@@ -2928,141 +2984,106 @@ function Window:CreateStealBar(o)
 	local scale = New("UIScale", { Scale = win.BaseScale, Parent = holder })
 	table.insert(win.Extras, holder)
 
+	-- soft glow behind the pill (turns green when a steal completes)
 	local glow = New("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 8, 1, 8),
-		Theme = { BackgroundColor3 = "Accent" }, BackgroundTransparency = 0.88, Parent = holder,
-	}, { Corner(18) })
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 6, 1, 6),
+		Theme = { BackgroundColor3 = "Accent" }, BackgroundTransparency = 0.9, Parent = holder,
+	}, { Corner(H / 2 + 3) })
 
 	local card = New("Frame", {
 		Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), ClipsDescendants = true, ZIndex = 2, Parent = holder,
-	}, { Corner(14) })
+	}, { Corner(H / 2) })
 	local cardGrad = New("UIGradient", { Rotation = 90, Parent = card })
 	local function paintCard()
 		local base = Stux.Theme.Background
-		cardGrad.Color = ColorSequence.new(mixc(base, Stux.Theme.Accent, 0.14), mixc(base, Color3.new(0, 0, 0), 0.35))
+		cardGrad.Color = ColorSequence.new(mixc(base, Stux.Theme.Accent, 0.10), mixc(base, Color3.new(0, 0, 0), 0.3))
 	end
 	paintCard()
-	gStroke(card, 1.6, 45)
+	gStroke(card, 1.3, 45)
 
-	local sweep = New("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(0.18, 2.5), Rotation = 20, Position = UDim2.fromScale(-0.3, 0.5),
-		BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.93, BorderSizePixel = 0, Visible = false,
-		ZIndex = 3, Parent = card,
-	})
-
-	-- icono
-	local iconHolder = New("Frame", {
-		BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 9), Size = UDim2.fromOffset(30, 30), ZIndex = 4, Parent = card,
-	})
-	local pulse = New("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(28, 28),
-		BackgroundTransparency = 1, Visible = false, ZIndex = 4, Parent = iconHolder,
-	}, { Corner(22) })
-	local pulseStroke = New("UIStroke", { Thickness = 1.5, Theme = { Color = "Accent" }, Transparency = 0.2, Parent = pulse })
-	local bubble = New("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(28, 28),
-		BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 5, Parent = iconHolder,
-	}, { Corner(14), BindGradient(New("UIGradient", { Rotation = 90 })) })
-	local ring = New("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(16, 16),
-		BackgroundTransparency = 1, ZIndex = 6, Parent = bubble,
-	}, { Corner(8) })
-	local ringStroke = New("UIStroke", { Thickness = 2, Theme = { Color = "Background" }, Parent = ring })
-	New("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(5, 5),
-		Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0, ZIndex = 7, Parent = bubble,
-	}, { Corner(3) })
-
-	local titleLbl = Label({
-		Text = o.Title or "Steal Nearest", Font = F_BOLD, TextSize = 14, TextColor3 = Color3.new(1, 1, 1), Theme = {},
-		Position = UDim2.fromOffset(50, 8), Size = UDim2.new(1, -150, 0, 17), TextTruncate = Enum.TextTruncate.AtEnd,
-		ZIndex = 4, Parent = card,
-	})
-	local titleGrad = New("UIGradient", { Parent = titleLbl })
-	local function paintTitle() titleGrad.Color = ColorSequence.new(Color3.new(1, 1, 1), Stux.Theme.Accent) end
-	paintTitle()
-	local targetLbl = Label({
-		Text = o.Target or "Waiting for target...", Font = F_REG, TextSize = 11, TextColor3 = Color3.fromRGB(175, 205, 205),
-		Theme = {}, Position = UDim2.fromOffset(50, 25), Size = UDim2.new(1, -150, 0, 14),
-		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 4, Parent = card,
-	})
-
-	-- chip: estado, tiempo y porcentaje
-	local chip = New("Frame", {
-		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 11), Size = UDim2.new(0, 0, 0, 22),
-		AutomaticSize = Enum.AutomaticSize.X, Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.25,
-		ZIndex = 4, Parent = card,
-	}, { Corner(11), Pad(0, 0, 8, 9), List(6, Enum.FillDirection.Horizontal, nil, Enum.VerticalAlignment.Center) })
-	local chipStroke = New("UIStroke", { Thickness = 1, Theme = { Color = "Stroke" }, Parent = chip })
-	local dot = New("Frame", {
-		Size = UDim2.fromOffset(7, 7), BackgroundColor3 = Stux.Theme.TextDim, ZIndex = 5, Parent = chip,
-	}, { Corner(4) })
-	local timeLbl = Label({
-		Text = "0.0s", Font = F_BOLD, TextSize = 11, Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X,
-		LayoutOrder = 2, ZIndex = 5, Parent = chip,
-	})
-	local pctLbl = Label({
-		Text = "0%", Font = F_BOLD, TextSize = 11, Theme = { TextColor3 = "Accent" }, Size = UDim2.new(0, 0, 1, 0),
-		AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 3, ZIndex = 5, Parent = chip,
-	})
-
-	-- barra de progreso
-	local track = New("Frame", {
-		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 12, 1, -12), Size = UDim2.new(1, -24, 0, 10),
-		Theme = { BackgroundColor3 = "Background" }, BackgroundTransparency = 0.15, ZIndex = 4, Parent = card,
-	}, { Corner(5) })
-	New("UIStroke", { Thickness = 1, Theme = { Color = "Stroke" }, Transparency = 0.3, Parent = track })
+	-- progress fill: sits behind the text and grows from the left
 	local fill = New("Frame", {
-		Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ClipsDescendants = true,
-		ZIndex = 5, Parent = track,
-	}, { Corner(5) })
-	local fillGrad = BindGradient(New("UIGradient", { Parent = fill }))
+		Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.5,
+		BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 3, Parent = card,
+	})
+	BindGradient(New("UIGradient", { Parent = fill }))
 	local shimmer = New("Frame", {
 		Size = UDim2.fromScale(0.35, 1), Position = UDim2.fromScale(-0.4, 0), BackgroundColor3 = Color3.new(1, 1, 1),
-		BorderSizePixel = 0, Visible = false, ZIndex = 6, Parent = fill,
+		BorderSizePixel = 0, Visible = false, ZIndex = 4, Parent = fill,
 	})
 	New("UIGradient", {
 		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.6), NumberSequenceKeypoint.new(1, 1) }),
 		Parent = shimmer,
 	})
-	for _, f in ipairs({ 0.25, 0.5, 0.75 }) do
-		New("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(f, 0.5), Size = UDim2.new(0, 1, 0.5, 0),
-			BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 7, Parent = track,
-		})
-	end
-	local head = New("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(20, 20),
-		Theme = { BackgroundColor3 = "Accent" }, BackgroundTransparency = 0.75, Visible = false, ZIndex = 8, Parent = track,
+	-- bright leading edge of the fill
+	local edge = New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.new(0, 2, 0.6, 0),
+		BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.35, BorderSizePixel = 0, Visible = false,
+		ZIndex = 5, Parent = card,
+	}, { Corner(1) })
+
+	-- status dot with a pulse ring while stealing
+	local dotHolder = New("Frame", {
+		BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0),
+		Size = UDim2.fromOffset(14, 14), ZIndex = 6, Parent = card,
+	})
+	local pulse = New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(8, 8),
+		BackgroundTransparency = 1, Visible = false, ZIndex = 6, Parent = dotHolder,
 	}, { Corner(10) })
-	New("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(11, 11),
-		BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 9, Parent = head,
-	}, { Corner(6), New("UIStroke", { Thickness = 2, Theme = { Color = "Accent" } }) })
+	local pulseStroke = New("UIStroke", { Thickness = 1.2, Theme = { Color = "Accent" }, Transparency = 0.2, Parent = pulse })
+	local dot = New("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(8, 8),
+		BackgroundColor3 = Stux.Theme.TextDim, ZIndex = 7, Parent = dotHolder,
+	}, { Corner(4) })
 
-	-- etiqueta final y destello
-	local doneLbl = Label({
-		Text = o.DoneText or "STOLEN!", Font = F_BOLD, TextSize = 24, TextXAlignment = Enum.TextXAlignment.Center,
-		Theme = { TextColor3 = "Green" }, TextTransparency = 1, TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.42), Size = UDim2.new(1, 0, 0, 30),
-		ZIndex = 12, Parent = card,
+	-- right side: time and percentage
+	local pctLbl = Label({
+		Text = "0%", Font = F_BOLD, TextSize = 12, Theme = { TextColor3 = "Accent" }, TextXAlignment = Enum.TextXAlignment.Right,
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.new(0, 34, 1, 0),
+		ZIndex = 6, Parent = card,
 	})
-	local doneScale = New("UIScale", { Scale = 0.6, Parent = doneLbl })
+	local timeLbl = Label({
+		Text = "0.0s", Font = F_REG, TextSize = 10, Theme = { TextColor3 = "SubText" }, TextXAlignment = Enum.TextXAlignment.Right,
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -48, 0.5, 0), Size = UDim2.new(0, 32, 1, 0),
+		ZIndex = 6, Parent = card,
+	})
+
+	-- one line: bold title, then the target / stats in a dimmer color
+	local mainLbl = Label({
+		Text = "", Font = F_BOLD, TextSize = 12, TextColor3 = Color3.new(1, 1, 1), Theme = {},
+		Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -(28 + 84), 1, 0),
+		TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 6, Parent = card,
+	})
+	local title = tostring(o.Title or "Steal Nearest")
+	local target = o.Target and tostring(o.Target) or ""
+	local function esc(s) return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")) end
+	local function render()
+		local dim = Stux.Theme.SubText or Stux.Theme.TextDim
+		local t = "<b>" .. esc(title) .. "</b>"
+		if target ~= "" then
+			t = t .. '  <font color="#' .. dim:ToHex() .. '">' .. esc(target) .. "</font>"
+		end
+		mainLbl.Text = t
+	end
+	render()
+
+	-- "STOLEN!" overlay and green flash
 	local flash = New("Frame", {
-		Size = UDim2.fromScale(1, 1), Theme = { BackgroundColor3 = "Green" }, BackgroundTransparency = 1, ZIndex = 11, Parent = card,
-	}, { Corner(14) })
-
-	-- asa para cambiar el ancho
-	local grip = New("TextButton", {
-		Text = "", AutoButtonColor = false, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, 0, 1, 0), Size = UDim2.fromOffset(16, 16), ZIndex = 10, Parent = card,
+		Size = UDim2.fromScale(1, 1), Theme = { BackgroundColor3 = "Green" }, BackgroundTransparency = 1, ZIndex = 8, Parent = card,
+	}, { Corner(H / 2) })
+	local doneLbl = Label({
+		Text = o.DoneText or "STOLEN!", Font = F_BOLD, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center,
+		Theme = { TextColor3 = "Green" }, TextTransparency = 1, TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 0, 1, 0),
+		ZIndex = 9, Parent = card,
 	})
-	local gi = Icon(grip, "grip", "grip", 9, "SubText")
-	gi.ImageTransparency = 0.5
+	local doneScale = New("UIScale", { Scale = 0.7, Parent = doneLbl })
 
 	local bar = { visible = false, Frame = holder, UIScale = scale, DefaultPos = defPos }
 	local state, progress, activeFx = "idle", 0, false
-	local demoToken = 0
+	local demoToken, doneToken = 0, 0
+	local fillTween
 
 	local function colorFor(s)
 		local T = Stux.Theme
@@ -3070,20 +3091,29 @@ function Window:CreateStealBar(o)
 		return T.TextDim
 	end
 	local function applyState()
-		local c = colorFor(state)
-		dot.BackgroundColor3 = c
-		chipStroke.Color = (state == "idle") and Stux.Theme.Stroke or c
+		dot.BackgroundColor3 = colorFor(state)
 		activeFx = state == "active"
-		pulse.Visible, sweep.Visible, shimmer.Visible = activeFx, activeFx, activeFx
+		pulse.Visible, shimmer.Visible = activeFx, activeFx
 		if not activeFx then dot.BackgroundTransparency = 0 end
 	end
 	applyState()
 	table.insert(Refreshers, function()
-		if holder.Parent then paintCard(); paintTitle(); applyState() end
+		if not holder.Parent then return end
+		paintCard(); render()
+		activeFx = state == "active"
+		pulse.Visible, shimmer.Visible = activeFx, activeFx
+		-- the status dot glides to the new theme color; a tiny pop shows the change
+		Tween(dot, 0.3, { BackgroundColor3 = colorFor(state) })
+		if bar.visible then
+			Tween(scale, 0.1, { Scale = win.BaseScale * 1.05 })
+			task.delay(0.12, function()
+				if holder.Parent and bar.visible then Tween(scale, 0.25, { Scale = win.BaseScale }, Enum.EasingStyle.Back) end
+			end)
+		end
 	end)
 
-	function bar:SetTitle(t) titleLbl.Text = tostring(t) end
-	function bar:SetTarget(t) targetLbl.Text = tostring(t) end
+	function bar:SetTitle(t) title = tostring(t); render() end
+	function bar:SetTarget(t) target = tostring(t or ""); render() end
 	function bar:SetState(s)
 		if s == "success" then s = "done" end
 		if s ~= "idle" and s ~= "active" and s ~= "done" and s ~= "fail" then return end
@@ -3092,28 +3122,45 @@ function Window:CreateStealBar(o)
 		applyState()
 	end
 	function bar:SetProgress(p, secs)
-		progress = math.clamp(tonumber(p) or 0, 0, 1)
-		fill.Size = UDim2.fromScale(progress, 1)
-		head.Position = UDim2.fromScale(progress, 0.5)
-		head.Visible = progress > 0.01
-		pctLbl.Text = math.floor(progress * 100 + 0.5) .. "%"
+		local np = math.clamp(tonumber(p) or 0, 0, 1)
+		-- going backwards (reset) snaps; going forward glides
+		if fillTween then fillTween:Cancel() end
+		if np < progress then
+			fill.Size = UDim2.fromScale(np, 1)
+		else
+			fillTween = Tween(fill, 0.12, { Size = UDim2.fromScale(np, 1) }, Enum.EasingStyle.Quad)
+		end
+		progress = np
+		edge.Position = UDim2.fromScale(np, 0.5)
+		edge.Visible = np > 0.01 and np < 0.995
+		pctLbl.Text = math.floor(np * 100 + 0.5) .. "%"
 		if secs then timeLbl.Text = string.format("%.1fs", secs) end
 	end
 	function bar:Complete(text)
 		if text then doneLbl.Text = text end
 		bar:SetProgress(1)
 		bar:SetState("done")
-		doneLbl.TextTransparency, doneLbl.TextStrokeTransparency = 0, 0.3
-		doneScale.Scale = 0.6
-		Tween(doneScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
-		task.delay(0.7, function()
-			Tween(doneLbl, 0.3, { TextTransparency = 1, TextStrokeTransparency = 1 })
-		end)
-		flash.BackgroundTransparency = 0.6
-		Tween(flash, 0.6, { BackgroundTransparency = 1 })
+		doneToken = doneToken + 1
+		local my = doneToken
+		-- text swaps to the "STOLEN!" label for a moment
+		Tween(mainLbl, 0.12, { TextTransparency = 1 })
+		Tween(pctLbl, 0.12, { TextTransparency = 1 })
+		Tween(timeLbl, 0.12, { TextTransparency = 1 })
+		doneLbl.TextTransparency, doneLbl.TextStrokeTransparency = 0, 0.4
+		doneScale.Scale = 0.7
+		Tween(doneScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+		flash.BackgroundTransparency = 0.65
+		Tween(flash, 0.7, { BackgroundTransparency = 1 })
 		glow.BackgroundColor3 = Stux.Theme.Green
 		glow.BackgroundTransparency = 0.6
-		Tween(glow, 0.8, { BackgroundColor3 = Stux.Theme.Accent, BackgroundTransparency = 0.88 })
+		Tween(glow, 0.8, { BackgroundColor3 = Stux.Theme.Accent, BackgroundTransparency = 0.9 })
+		task.delay(0.8, function()
+			if doneToken ~= my or not holder.Parent then return end
+			Tween(doneLbl, 0.25, { TextTransparency = 1, TextStrokeTransparency = 1 })
+			Tween(mainLbl, 0.25, { TextTransparency = 0 })
+			Tween(pctLbl, 0.25, { TextTransparency = 0 })
+			Tween(timeLbl, 0.25, { TextTransparency = 0 })
+		end)
 	end
 	function bar:SetVisible(v)
 		v = v == true
@@ -3122,7 +3169,7 @@ function Window:CreateStealBar(o)
 		if v then
 			holder.Visible = true
 			scale.Scale = 0.9 * win.BaseScale
-			Tween(scale, 0.3, { Scale = win.BaseScale }, Enum.EasingStyle.Back)
+			Tween(scale, 0.28, { Scale = win.BaseScale }, Enum.EasingStyle.Back)
 		else
 			Tween(scale, 0.12, { Scale = 0.9 * win.BaseScale })
 			task.delay(0.13, function() if not bar.visible then holder.Visible = false end end)
@@ -3159,60 +3206,40 @@ function Window:CreateStealBar(o)
 	end
 	function bar:Destroy() holder:Destroy() end
 
-	-- animacion
+	-- animation while stealing (pulse, shimmer, blinking dot)
 	win:_connect(RunService.RenderStepped, function()
-		if not holder.Visible then return end
+		if not (holder.Visible and activeFx) then return end
 		local t = os.clock()
-		if activeFx then
-			sweep.Position = UDim2.fromScale(((t * 0.35) % 1.6) - 0.3, 0.5)
-			shimmer.Position = UDim2.fromScale(((t * 0.9) % 1.6) - 0.4, 0)
-			local k = (t * 1.2) % 1
-			pulse.Size = UDim2.fromOffset(28 + 16 * k, 28 + 16 * k)
-			pulseStroke.Transparency = 0.2 + 0.8 * k
-			dot.BackgroundTransparency = 0.5 - 0.5 * math.cos(t * 6)
-		end
+		shimmer.Position = UDim2.fromScale(((t * 0.9) % 1.6) - 0.4, 0)
+		local k = (t * 1.2) % 1
+		pulse.Size = UDim2.fromOffset(8 + 10 * k, 8 + 10 * k)
+		pulseStroke.Transparency = 0.2 + 0.8 * k
+		dot.BackgroundTransparency = 0.5 - 0.5 * math.cos(t * 6)
 	end)
 
-	-- arrastrar el panel completo / cambiar ancho
-	local resizing = false
+	-- drag the whole pill (touch or mouse); the position is saved
 	local dragging, dStart, dPos, moved = false, nil, nil, false
 	table.insert(win.Conns, holder.InputBegan:Connect(function(i)
-		if isPress(i) and not resizing then
+		if isPress(i) then
 			dragging, moved, dStart, dPos = true, false, i.Position, holder.Position
 		end
 	end))
 	table.insert(win.Conns, UIS.InputChanged:Connect(function(i)
-		if not isMove(i) then return end
-		if dragging and not resizing then
+		if dragging and isMove(i) then
 			local dl = i.Position - dStart
 			if dl.Magnitude > 5 then moved = true end
 			holder.Position = UDim2.fromOffset(dPos.X.Offset + dl.X, dPos.Y.Offset + dl.Y)
 		end
 	end))
-	local rStart, rW
-	grip.InputBegan:Connect(function(i)
-		if isPress(i) then resizing, rStart, rW = true, i.Position, holder.Size.X.Offset end
-	end)
-	table.insert(win.Conns, UIS.InputChanged:Connect(function(i)
-		if resizing and isMove(i) then
-			local w = math.clamp(rW + (i.Position.X - rStart.X) / scale.Scale, 230, viewport().X - 16)
-			holder.Size = UDim2.fromOffset(w, H)
-		end
-	end))
 	table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
-		if not isPress(i) then return end
-		if resizing then
-			resizing = false
-			win:_set(sizeKey, holder.Size.X.Offset)
-		elseif dragging then
-			dragging = false
-			if moved then
-				local v = viewport()
-				local x = math.clamp(holder.Position.X.Offset, -holder.Size.X.Offset + 70, v.X - 70)
-				local y = math.clamp(holder.Position.Y.Offset, 0, v.Y - 40)
-				holder.Position = UDim2.fromOffset(x, y)
-				win:_set(posKey, { x, y })
-			end
+		if not (isPress(i) and dragging) then return end
+		dragging = false
+		if moved then
+			local v = viewport()
+			local x = math.clamp(holder.Position.X.Offset, -holder.Size.X.Offset + 70, v.X - 70)
+			local y = math.clamp(holder.Position.Y.Offset, 0, v.Y - 40)
+			holder.Position = UDim2.fromOffset(x, y)
+			win:_set(posKey, { x, y })
 		end
 	end))
 
