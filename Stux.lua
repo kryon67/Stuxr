@@ -3005,12 +3005,12 @@ function Window:CreateStealBar(o)
 	local fill = New("Frame", {
 		Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.5,
 		BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 3, Parent = card,
-	})
+	}, { Corner(H / 2) })
 	BindGradient(New("UIGradient", { Parent = fill }))
 	local shimmer = New("Frame", {
 		Size = UDim2.fromScale(0.35, 1), Position = UDim2.fromScale(-0.4, 0), BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0, Visible = false, ZIndex = 4, Parent = fill,
-	})
+	}, { Corner(H / 2) })
 	New("UIGradient", {
 		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.6), NumberSequenceKeypoint.new(1, 1) }),
 		Parent = shimmer,
