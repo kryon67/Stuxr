@@ -171,9 +171,7 @@ do
 	local acc, frame = 0, 0
 	RunService.Heartbeat:Connect(function(dt)
 		acc = acc + (dt or 0.016)
-		frame = frame + 1
-		if frame % 2 ~= 0 then return end
-		local off = Vector2.new(((acc * 0.35) % 2) - 1, 0)
+		local off = Vector2.new(((acc * 0.6) % 2) - 1, 0)
 		for g in pairs(Gradients) do
 			if g.Parent and g.Enabled ~= false then g.Offset = off end
 		end
@@ -2605,9 +2603,12 @@ function Window:CreateFloat(name, o)
 	local closeBtn = headBtn("x", -4)
 	local foldBtn, foldIc = headBtn("minus", -4 - bs)
 
-	local body = New("Frame", {
+	local bodyWrap = New("Frame", {
 		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2,
-		Parent = frame,
+		ClipsDescendants = true, Parent = frame,
+	})
+	local body = New("Frame", {
+		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = bodyWrap,
 	}, { List(3), Pad(5, 8, 6, 6) })
 
 	local panel = setmetatable({
@@ -2634,12 +2635,39 @@ function Window:CreateFloat(name, o)
 		end
 	end
 	function panel:ToggleVisible() panel:SetVisible(not panel.visible) end
+	local foldToken = 0
 	function panel:SetFolded(v, nosave)
-		panel.Folded = v == true
-		body.Visible = not panel.Folded
-		square.Visible = not panel.Folded
-		foldBtn:FindFirstChildOfClass("ImageLabel").Image = Stux:GetIcon(panel.Folded and "plus" or "minus") or ""
-		if not nosave then win:_set(minKey, panel.Folded) end
+		v = v == true
+		if v == panel.Folded and not nosave then return end
+		panel.Folded = v
+		foldToken = foldToken + 1
+		local my = foldToken
+		local img = foldBtn:FindFirstChildOfClass("ImageLabel")
+		if img then img.Image = Stux:GetIcon(v and "plus" or "minus") or "" end
+		if nosave then
+			bodyWrap.Visible = not v
+			square.Visible = not v
+			return
+		end
+		win:_set(minKey, v)
+		local h = body.AbsoluteSize.Y
+		if v then
+			bodyWrap.AutomaticSize = Enum.AutomaticSize.None
+			bodyWrap.Size = UDim2.new(1, 0, 0, h)
+			Tween(bodyWrap, 0.28, { Size = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+			task.delay(0.3, function()
+				if foldToken == my then bodyWrap.Visible = false; square.Visible = false end
+			end)
+		else
+			square.Visible = true
+			bodyWrap.Visible = true
+			bodyWrap.AutomaticSize = Enum.AutomaticSize.None
+			bodyWrap.Size = UDim2.new(1, 0, 0, 0)
+			Tween(bodyWrap, 0.32, { Size = UDim2.new(1, 0, 0, h) }, Enum.EasingStyle.Back)
+			task.delay(0.34, function()
+				if foldToken == my then bodyWrap.AutomaticSize = Enum.AutomaticSize.Y; bodyWrap.Size = UDim2.new(1, 0, 0, 0) end
+			end)
+		end
 	end
 	function panel:SetTitle(t) panel.Title = t; titleLbl.Text = t end
 	function panel:Destroy() panel.visible = false; frame:Destroy() end
