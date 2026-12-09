@@ -856,7 +856,11 @@ local function register(cfg, obj, kind)
 					saved = ok and c or nil
 				end
 				if saved ~= nil then
-					task.defer(function() pcall(obj.Set, obj, saved) end)
+					obj._pending = true   -- el autoguardado espera a que se aplique el valor guardado
+					task.defer(function()
+						pcall(obj.Set, obj, saved)
+						obj._pending = nil
+					end)
 				end
 			end
 		end
@@ -1512,7 +1516,7 @@ function Stux:CreateWindow(cfg)
 		Tabs = {}, Conns = {}, Order = 0, TabOrder = 0, Visible = true, Minimized = false,
 		ToggleKey = cfg.ToggleKey or Enum.KeyCode.RightControl, Folder = cfg.Folder or cfg.Title or "Stux",
 		Title = cfg.Title or "Stux", OnDestroyFns = {},
-		PanelScale = 1, _hooks = {}, _destroyHooks = {}, Cfg = {}, ConfigFile = cfg.ConfigFile, Alive = true,
+		PanelScale = 1, _hooks = {}, _destroyHooks = {}, Cfg = {}, ConfigFile = cfg.ConfigFile or (("Stux_" .. tostring(cfg.Title or "Stux"):gsub("[^%w_%-]", "") .. ".json")), Alive = true,
 		ShowButton = cfg.ShowButton ~= false, GlassExtra = tonumber(cfg.Transparency) or 0, Extras = {},
 	}, Window)
 	self.Window = win
@@ -1876,7 +1880,7 @@ function Stux:CreateWindow(cfg)
 	Stux:SetNotifyPosition(win:_get("notifypos", cfg.NotifyPosition or Stux.NotifyPos))
 	task.spawn(function()
 		while win.Alive do
-			task.wait(2)
+			task.wait(0.3)
 			if win.Alive then win:_flushCfg() end
 		end
 	end)
@@ -2800,9 +2804,11 @@ function Window:CreateFloat(name, o)
 	table.insert(Refreshers, function() if frame.Parent and frame.Visible then glass() end end)
 	local outline = Stroke("Stroke", 1)
 	outline.Parent = frame
-	local mulKey = "mul/float/" .. tostring(name)
-	local mul = math.clamp(tonumber(win:_get(mulKey, 1)) or 1, 0.6, 1.8)
-	local function S() return win.BaseScale * win.PanelScale * mul end
+	local visKey = "vis/float/" .. tostring(name)
+	local wKey = "w/float/" .. tostring(name)
+	local function S() return win.BaseScale * win.PanelScale end
+	local savedW = tonumber(win:_get(wKey, nil))
+	if savedW then width = math.clamp(savedW, 150, 460); frame.Size = UDim2.fromOffset(width, 0) end
 	local scale = New("UIScale", { Scale = S(), Parent = frame })
 	table.insert(win.Extras, frame)
 	table.insert(win.Floats, frame)
@@ -2869,18 +2875,19 @@ function Window:CreateFloat(name, o)
 	local bodyClip = New("Frame", { BackgroundTransparency = 1, LayoutOrder = 2, Parent = frame })
 	local body = New("Frame", {
 		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = bodyClip,
-	}, { List(3), Pad(8, 10, 8, 8) })
+	}, { List(3), Pad(8, 22, 8, 8) })
 	local fold = Collapser(bodyClip, body, true)
 
-	-- asa "///" para cambiar el tamano de este panel
-	local footer = New("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 14), LayoutOrder = 9999, Parent = body })
+	-- asa de redimensionar igual que la de la ventana principal (mismo icono)
 	local grip = New("TextButton", {
-		Text = "///", AutoButtonColor = false, BackgroundTransparency = 1, Font = F_BOLD, TextSize = 12,
-		Theme = { TextColor3 = "SubText" }, TextTransparency = 0.35, AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(34, 14), Parent = footer,
+		Text = "", AutoButtonColor = false, BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -4, 1, -4),
+		Size = UDim2.fromOffset(18, 18), ZIndex = 20, Parent = bodyClip,
 	})
-	grip.MouseEnter:Connect(function() Tween(grip, 0.15, { TextColor3 = Stux.Theme.Accent, TextTransparency = 0 }) end)
-	grip.MouseLeave:Connect(function() Tween(grip, 0.2, { TextColor3 = Stux.Theme.SubText, TextTransparency = 0.35 }) end)
+	local gIcon = Icon(grip, "move-diagonal-2", "move-diagonal-2", 12, "SubText")
+	gIcon.ZIndex = 21
+	grip.MouseEnter:Connect(function() Tween(gIcon, 0.15, { ImageColor3 = Stux.Theme.Accent }) end)
+	grip.MouseLeave:Connect(function() Tween(gIcon, 0.2, { ImageColor3 = Stux.Theme.SubText }) end)
 
 	local panel = setmetatable({
 		Container = body, Window = win, Tab = { Elements = {}, Sections = {} }, Compact = true,
@@ -2895,6 +2902,7 @@ function Window:CreateFloat(name, o)
 		v = v == true
 		if panel.visible == v then return end
 		panel.visible = v
+		win:_set(visKey, v)
 		showToken = showToken + 1
 		local my = showToken
 		if v then
@@ -2938,10 +2946,10 @@ function Window:CreateFloat(name, o)
 	function panel:ApplyScale(instant)
 		Tween(scale, instant and 0 or 0.25, { Scale = S() }, Enum.EasingStyle.Quint)
 	end
-	function panel:SetSize(m)
-		mul = math.clamp(tonumber(m) or 1, 0.6, 1.8)
-		win:_set(mulKey, mul)
-		panel:ApplyScale()
+	function panel:SetSize(w)
+		width = math.clamp(tonumber(w) or width, 150, 460)
+		frame.Size = UDim2.fromOffset(width, 0)
+		win:_set(wKey, width)
 	end
 	function panel:SetTitle(t) panel.Title = t; titleLbl.Text = t end
 	function panel:Destroy() panel.visible = false; frame:Destroy() end
@@ -2953,20 +2961,22 @@ function Window:CreateFloat(name, o)
 	foldBtn.MouseButton1Click:Connect(function() panel:SetFolded(not panel.Folded) end)
 	if win:_get(minKey, false) == true then panel:SetFolded(true, true) end
 
-	-- arrastrar la asa cambia el tamano del panel (guarda al soltar)
-	local gDrag, gX, gW, gMul
-	grip.InputBegan:Connect(function(i)
-		if isPress(i) then gDrag, gX, gW, gMul = true, i.Position.X, math.max(frame.AbsoluteSize.X, 1), mul end
-	end)
-	table.insert(win.Conns, UIS.InputChanged:Connect(function(i)
-		if gDrag and isMove(i) then
-			mul = math.clamp(gMul * (gW + (i.Position.X - gX)) / gW, 0.6, 1.8)
-			scale.Scale = S()
-		end
-	end))
-	table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
-		if gDrag and isPress(i) then gDrag = false; win:_set(mulKey, mul) end
-	end))
+	-- redimensionar (mismo metodo que la ventana principal: delta / escala)
+	do
+		local resizing, startIn, startW = false
+		grip.InputBegan:Connect(function(i)
+			if isPress(i) then resizing, startIn, startW = true, i.Position, width end
+		end)
+		table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
+			if resizing and isPress(i) then resizing = false; win:_set(wKey, width) end
+		end))
+		table.insert(win.Conns, UIS.InputChanged:Connect(function(i)
+			if resizing and isMove(i) then
+				width = math.clamp(startW + (i.Position.X - startIn.X) / scale.Scale, 150, 460)
+				frame.Size = UDim2.fromOffset(width, 0)
+			end
+		end))
+	end
 
 	-- arrastre: el panel se levanta un poco mientras se mueve
 	local drag = Draggable(header, frame, win.Conns)
@@ -2988,7 +2998,9 @@ function Window:CreateFloat(name, o)
 		end
 	end))
 
-	if o.Visible ~= false then panel:SetVisible(true) end
+	local sv = win:_get(visKey, nil)
+	if sv == nil then sv = o.Visible ~= false end
+	if sv then panel:SetVisible(true) end
 	return panel
 end
 
@@ -3334,26 +3346,26 @@ end
 function Window:_flushCfg()
 	self._last = self._last or {}
 	for flag, o in pairs(Stux.Options) do
-		if o.Get then
+		if o.Get and not o._pending then
 			local ok, v = pcall(o.Get, o)
 			if ok and v ~= nil then
 				if typeof(v) == "Color3" then v = "#" .. v:ToHex() end
-				local ok2, enc = pcall(function() return HttpService:JSONEncode({ v }) end)
-				if ok2 and self._last[flag] ~= enc then
-					self._last[flag] = enc
+				local changed
+				if type(v) == "table" then
+					local ok2, enc = pcall(function() return HttpService:JSONEncode({ v }) end)
+					if ok2 and self._last[flag] ~= enc then self._last[flag] = enc; changed = true end
+				elseif self._last[flag] ~= v then
+					self._last[flag] = v
+					changed = true
+				end
+				if changed then
 					self.Cfg[flag] = v
 					self._dirty = true
 				end
 			end
 		end
 	end
-	if self._dirty and self.ConfigFile and hasFS then
-		local ok, enc = pcall(function() return HttpService:JSONEncode(self.Cfg) end)
-		if ok then
-			pcall(writefile, self.ConfigFile, enc)
-			self._dirty = false
-		end
-	end
+	if self._dirty then self:_save() end
 end
 
 function Window:_restore()
