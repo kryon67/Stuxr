@@ -9,7 +9,7 @@
 ]]
 
 local Stux = {
-	Version = "1.0.0", Build = "2026-12-09-edit3",
+	Version = "1.0.0",
 	Options = {},
 	Themes = {},
 	Window = nil,
@@ -1540,7 +1540,7 @@ function Stux:CreateWindow(cfg)
 		Tabs = {}, Conns = {}, Order = 0, TabOrder = 0, Visible = true, Minimized = false,
 		ToggleKey = cfg.ToggleKey or Enum.KeyCode.RightControl, Folder = cfg.Folder or cfg.Title or "Stux",
 		Title = cfg.Title or "Stux", OnDestroyFns = {},
-		PanelScale = 1, EditMode = "GUI", _hooks = {}, _destroyHooks = {}, Cfg = {}, ConfigFile = cfg.ConfigFile or (("Stux_" .. tostring(cfg.Title or "Stux"):gsub("[^%w_%-]", "") .. ".json")), Alive = true,
+		PanelScale = 1, _hooks = {}, _destroyHooks = {}, Cfg = {}, ConfigFile = cfg.ConfigFile or (("Stux_" .. tostring(cfg.Title or "Stux"):gsub("[^%w_%-]", "") .. ".json")), Alive = true,
 		ShowButton = cfg.ShowButton ~= false, GlassExtra = tonumber(cfg.Transparency) or 0, Extras = {},
 	}, Window)
 	self.Window = win
@@ -1997,9 +1997,7 @@ function Window:Tab(cfg)
 
 	table.insert(win.Tabs, tab)
 	tab:_render(false)
-	tab.Hidden = cfg.Hidden == true
-	if tab.Hidden then btn.Visible = false end
-	if not tab.Hidden and (not win.CurrentTab or win.CurrentTab.Hidden) then win:SelectTab(tab) end
+	if #win.Tabs == 1 then win:SelectTab(tab) end
 	return tab
 end
 
@@ -2547,7 +2545,7 @@ function Elements:CreateChips(o)
 end
 
 ---------------------------------- Expand / ToggleExpand
-local function buildExpand(self, title, parent, order, withHeader, capH)
+local function buildExpand(self, title, parent, order, withHeader)
 	local holder = New("Frame", {
 		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = order, Parent = parent,
@@ -2559,23 +2557,7 @@ local function buildExpand(self, title, parent, order, withHeader, capH)
 	}, { Corner(8), Pad(3, 3, 4, 4), List(2) })
 	TRegistry[wrap] = nil
 	local ecol = Collapser(eclip, wrap, false)
-	local content = wrap
-	if capH then
-		-- contenido con scroll y alto maximo: el panel nunca se vuelve gigante
-		local list = wrap:FindFirstChildOfClass("UIListLayout")
-		if list then list:Destroy() end
-		content = New("ScrollingFrame", {
-			BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 30), CanvasSize = UDim2.new(),
-			AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, Theme = { ScrollBarImageColor3 = "Accent" },
-			ScrollingDirection = Enum.ScrollingDirection.Y, Parent = wrap,
-		})
-		local cl = List(2)
-		cl.Parent = content
-		local function fit() content.Size = UDim2.new(1, 0, 0, math.clamp(cl.AbsoluteContentSize.Y, 10, capH)) end
-		cl:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
-		task.defer(fit)
-	end
-	local sub = subContainer(self, content, { Frame = holder })
+	local sub = subContainer(self, wrap, { Frame = holder })
 	local arrow
 	local function setOpen(v)
 		sub.Opened = v
@@ -2607,77 +2589,7 @@ end
 
 function Elements:CreateExpand(o)
 	o = type(o) == "table" and o or { Name = o }
-	-- Un desplegable dentro de un panel lo vuelve gigante y tapa los controles (sobre todo en telefono):
-	-- el contenido va a una pestana nueva de la ventana (oculta en la lista) con boton para volver.
-	if self.Tab and not self.Tab.Button and self.Window and self.Window.Tab then
-		local okTab, group = pcall(function()
-			local win = self.Window
-			local label = o.Name or "Edit"
-			local tab = win:Tab({
-				Title = tostring(self.Title or "Panel") .. " - " .. label, Icon = "pencil", Desc = "Edit settings", Hidden = true,
-			})
-			local function firstVisible()
-				for _, t in ipairs(win.Tabs) do if not t.Hidden then return t end end
-				return win.Tabs[1]
-			end
-			tab:Button({
-				Title = "Back", Icon = "chevron-left",
-				Callback = function()
-					local prev = tab._prev
-					if not prev or prev == tab or prev.Hidden then prev = firstVisible() end
-					win:SelectTab(prev)
-				end,
-			})
-			local g = tab:CreateGroup(label)
-			local openBtn = self:Button({
-				Title = label, Icon = "pencil",
-				Callback = function()
-					if win.CurrentTab ~= tab then tab._prev = win.CurrentTab end
-					pcall(function() win:Open() end)
-					win:SelectTab(tab)
-				end,
-			})
-			-- desplegable normal dentro del panel (modo "Panel")
-			local sub, eholder = buildExpand(self, label, self.Container, nextOrder(win), true)
-			-- el mismo contenido vive en la pestana (modo "GUI") o en el panel, segun el ajuste, en vivo
-			-- en modo Panel el contenido va en un area con scroll de alto maximo, asi el panel nunca se vuelve gigante
-			local scrollHost = New("ScrollingFrame", {
-				BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 40), CanvasSize = UDim2.new(),
-				AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, Theme = { ScrollBarImageColor3 = "Accent" },
-				ScrollingDirection = Enum.ScrollingDirection.Y, Parent = sub.Container,
-			})
-			local maxH = TOUCH_UI and 170 or 230
-			local function fit()
-				local h = g.Frame.AbsoluteSize.Y
-				if h > 0 then scrollHost.Size = UDim2.new(1, 0, 0, math.min(h, maxH)) end
-			end
-			g.Frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-			local function apply()
-				local inGui = win.EditMode ~= "Panel"
-				openBtn.Frame.Visible = inGui
-				eholder.Visible = not inGui
-				if inGui then
-					g.Frame.Parent = tab.Page
-				else
-					g.Frame.Parent = scrollHost
-					sub:Open()
-					task.defer(fit)
-				end
-			end
-			win._editHooks = win._editHooks or {}
-			table.insert(win._editHooks, apply)
-			apply()
-			return g
-		end)
-		if okTab and group then return group end
-		warn("[Stux] Edit tab failed, using inline expand: " .. tostring(group))
-		pcall(function()
-			Stux:Notify({ Title = "Stux: Edit tab error", Content = tostring(group), Type = "error", Duration = 12 })
-		end)
-	end
-	local inPanel = self.Tab and not self.Tab.Button
-	local sub = buildExpand(self, o.Name or "Options", self.Container, nextOrder(self.Window), true,
-		inPanel and (TOUCH_UI and 170 or 230) or nil)
+	local sub = buildExpand(self, o.Name or "Options", self.Container, nextOrder(self.Window), true)
 	sub.Title = o.Name
 	if o.Opened then sub:Open() end
 	return sub
@@ -3525,31 +3437,13 @@ function Window:_restore()
 		if type(ms) == "table" and ms[1] then
 			self.Root.Size = UDim2.fromOffset(math.clamp(ms[1], 460, 1100), math.clamp(ms[2], 300, 800))
 		end
-		if type(mp) == "table" and mp[4] then
-			-- solo si queda dentro de la pantalla (si no, se ignora para que la ventana siempre aparezca)
-			local okv, vp = pcall(function() return Stux.Gui.AbsoluteSize end)
-			local w, h = (okv and vp and vp.X > 0) and vp.X or 1280, (okv and vp and vp.Y > 0) and vp.Y or 720
-			local cx, cy = mp[1] * w + mp[2], mp[3] * h + mp[4]
-			if cx > 40 and cx < w - 40 and cy > 40 and cy < h - 40 then
-				self.Root.Position = UDim2.new(mp[1], mp[2], mp[3], mp[4])
-			end
-		end
+		if type(mp) == "table" and mp[4] then self.Root.Position = UDim2.new(mp[1], mp[2], mp[3], mp[4]) end
 	end
 	if type(bp) == "table" and bp[4] and self.Bubble then self.Bubble.Position = UDim2.new(bp[1], bp[2], bp[3], bp[4]) end
-	local em = self:_get("editmode", nil)
-	if em == "GUI" or em == "Panel" then self.EditMode = em end
 	local ps = tonumber(self:_get("panelscale", nil))
 	if ps then self.PanelScale = math.clamp(ps, 0.5, 1.5) end
 	local tk = self:_get("togglekey", nil)
 	if tk and Enum.KeyCode[tk] then self.ToggleKey = Enum.KeyCode[tk] end
-end
-
--- donde se abre "Edit": "GUI" (pestana de la ventana) o "Panel" (dentro del propio panel)
-function Window:SetEditMode(mode)
-	if mode ~= "GUI" and mode ~= "Panel" then return end
-	self.EditMode = mode
-	self:_set("editmode", mode)
-	for _, fn in ipairs(self._editHooks or {}) do pcall(fn) end
 end
 
 function Window:SetVisible(v)
@@ -3616,7 +3510,6 @@ function Window:BuildSettings(cfg)
 	win._settingsTab = tab
 
 	win._building = true
-	tab:CreateLabel("Stux build " .. tostring(Stux.Build))
 	local ui = tab:CreateGroup("Interface")
 	local themeDD = ui:Dropdown({
 		Title = "Theme", Values = table.clone(Stux.ThemeOrder), Value = Stux.Theme.Name,
@@ -3640,11 +3533,6 @@ function Window:BuildSettings(cfg)
 	ui:CreateSlider({
 		Name = "Scale", Min = 60, Max = 130, Default = math.floor(win.BaseScale * 100 + 0.5), Increment = 5,
 		Callback = function(v) if win._building then return end win:SetScale(v / 100); win:_set("scale", v / 100) end,
-	})
-	ui:CreateSelector({
-		Name = "Edit opens in", Desc = "Where the Edit sections of panels open", Options = { "GUI", "Panel" },
-		Default = win.EditMode or "GUI",
-		Callback = function(v) if win._building then return end win:SetEditMode(v) end,
 	})
 	ui:CreateSlider({
 		Name = "Panel size", Min = 50, Max = 150, Default = math.floor(win.PanelScale * 100 + 0.5), Increment = 5,
