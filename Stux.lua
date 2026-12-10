@@ -2589,6 +2589,33 @@ end
 
 function Elements:CreateExpand(o)
 	o = type(o) == "table" and o or { Name = o }
+	-- En telefono un desplegable dentro de un panel lo vuelve gigante y tapa los controles:
+	-- el contenido va a una pestana nueva de la ventana (oculta en la lista) con boton para volver.
+	if TOUCH_UI and self.Tab and not self.Tab.Button and self.Window and self.Window.Tab then
+		local win = self.Window
+		local label = o.Name or "Edit"
+		local tab = win:Tab({ Title = tostring(self.Title or "Panel") .. " - " .. label, Icon = "pencil", Desc = "Edit settings" })
+		tab.Button.Visible = false
+		tab.Hidden = true
+		tab:Button({
+			Title = "Back", Icon = "chevron-left",
+			Callback = function()
+				local prev = tab._prev
+				if not prev or prev == tab then prev = win.Tabs[1] end
+				win:SelectTab(prev)
+			end,
+		})
+		local group = tab:CreateGroup(label)
+		self:Button({
+			Title = label, Icon = "pencil",
+			Callback = function()
+				if win.CurrentTab ~= tab then tab._prev = win.CurrentTab end
+				pcall(function() win:Open() end)
+				win:SelectTab(tab)
+			end,
+		})
+		return group
+	end
 	local sub = buildExpand(self, o.Name or "Options", self.Container, nextOrder(self.Window), true)
 	sub.Title = o.Name
 	if o.Opened then sub:Open() end
