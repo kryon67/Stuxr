@@ -194,6 +194,9 @@ function Stux.Bind(o, prop, key)
 	return o
 end
 
+-- degradado animado A-B-A que sigue al theme (para scripts externos)
+function Stux.BindGradient(g) return BindGradient(g) end
+
 -- Degradados animados: el patron A-B-A se desplaza en bucle sin saltos
 do
 	local acc, frame = 0, 0
