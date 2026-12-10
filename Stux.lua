@@ -2624,6 +2624,18 @@ function Elements:CreateExpand(o)
 			-- desplegable normal dentro del panel (modo "Panel")
 			local sub, eholder = buildExpand(self, label, self.Container, nextOrder(win), true)
 			-- el mismo contenido vive en la pestana (modo "GUI") o en el panel, segun el ajuste, en vivo
+			-- en modo Panel el contenido va en un area con scroll de alto maximo, asi el panel nunca se vuelve gigante
+			local scrollHost = New("ScrollingFrame", {
+				BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 40), CanvasSize = UDim2.new(),
+				AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, Theme = { ScrollBarImageColor3 = "Accent" },
+				ScrollingDirection = Enum.ScrollingDirection.Y, Parent = sub.Container,
+			})
+			local maxH = TOUCH_UI and 170 or 230
+			local function fit()
+				local h = g.Frame.AbsoluteSize.Y
+				if h > 0 then scrollHost.Size = UDim2.new(1, 0, 0, math.min(h, maxH)) end
+			end
+			g.Frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 			local function apply()
 				local inGui = win.EditMode ~= "Panel"
 				openBtn.Frame.Visible = inGui
@@ -2631,8 +2643,9 @@ function Elements:CreateExpand(o)
 				if inGui then
 					g.Frame.Parent = tab.Page
 				else
-					g.Frame.Parent = sub.Container
+					g.Frame.Parent = scrollHost
 					sub:Open()
+					task.defer(fit)
 				end
 			end
 			win._editHooks = win._editHooks or {}
