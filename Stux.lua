@@ -3474,7 +3474,15 @@ function Window:_restore()
 		if type(ms) == "table" and ms[1] then
 			self.Root.Size = UDim2.fromOffset(math.clamp(ms[1], 460, 1100), math.clamp(ms[2], 300, 800))
 		end
-		if type(mp) == "table" and mp[4] then self.Root.Position = UDim2.new(mp[1], mp[2], mp[3], mp[4]) end
+		if type(mp) == "table" and mp[4] then
+			-- solo si queda dentro de la pantalla (si no, se ignora para que la ventana siempre aparezca)
+			local okv, vp = pcall(function() return Stux.Gui.AbsoluteSize end)
+			local w, h = (okv and vp and vp.X > 0) and vp.X or 1280, (okv and vp and vp.Y > 0) and vp.Y or 720
+			local cx, cy = mp[1] * w + mp[2], mp[3] * h + mp[4]
+			if cx > 40 and cx < w - 40 and cy > 40 and cy < h - 40 then
+				self.Root.Position = UDim2.new(mp[1], mp[2], mp[3], mp[4])
+			end
+		end
 	end
 	if type(bp) == "table" and bp[4] and self.Bubble then self.Bubble.Position = UDim2.new(bp[1], bp[2], bp[3], bp[4]) end
 	local ps = tonumber(self:_get("panelscale", nil))
