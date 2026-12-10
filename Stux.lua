@@ -1540,7 +1540,7 @@ function Stux:CreateWindow(cfg)
 		Tabs = {}, Conns = {}, Order = 0, TabOrder = 0, Visible = true, Minimized = false,
 		ToggleKey = cfg.ToggleKey or Enum.KeyCode.RightControl, Folder = cfg.Folder or cfg.Title or "Stux",
 		Title = cfg.Title or "Stux", OnDestroyFns = {},
-		PanelScale = 1, _hooks = {}, _destroyHooks = {}, Cfg = {}, ConfigFile = cfg.ConfigFile or (("Stux_" .. tostring(cfg.Title or "Stux"):gsub("[^%w_%-]", "") .. ".json")), Alive = true,
+		PanelScale = 1, EditMode = "GUI", _hooks = {}, _destroyHooks = {}, Cfg = {}, ConfigFile = cfg.ConfigFile or (("Stux_" .. tostring(cfg.Title or "Stux"):gsub("[^%w_%-]", "") .. ".json")), Alive = true,
 		ShowButton = cfg.ShowButton ~= false, GlassExtra = tonumber(cfg.Transparency) or 0, Extras = {},
 	}, Window)
 	self.Window = win
@@ -2613,7 +2613,7 @@ function Elements:CreateExpand(o)
 				end,
 			})
 			local g = tab:CreateGroup(label)
-			self:Button({
+			local openBtn = self:Button({
 				Title = label, Icon = "pencil",
 				Callback = function()
 					if win.CurrentTab ~= tab then tab._prev = win.CurrentTab end
@@ -2621,6 +2621,23 @@ function Elements:CreateExpand(o)
 					win:SelectTab(tab)
 				end,
 			})
+			-- desplegable normal dentro del panel (modo "Panel")
+			local sub, eholder = buildExpand(self, label, self.Container, nextOrder(win), true)
+			-- el mismo contenido vive en la pestana (modo "GUI") o en el panel, segun el ajuste, en vivo
+			local function apply()
+				local inGui = win.EditMode ~= "Panel"
+				openBtn.Frame.Visible = inGui
+				eholder.Visible = not inGui
+				if inGui then
+					g.Frame.Parent = tab.Page
+				else
+					g.Frame.Parent = sub.Container
+					sub:Open()
+				end
+			end
+			win._editHooks = win._editHooks or {}
+			table.insert(win._editHooks, apply)
+			apply()
 			return g
 		end)
 		if okTab and group then return group end
@@ -3485,10 +3502,20 @@ function Window:_restore()
 		end
 	end
 	if type(bp) == "table" and bp[4] and self.Bubble then self.Bubble.Position = UDim2.new(bp[1], bp[2], bp[3], bp[4]) end
+	local em = self:_get("editmode", nil)
+	if em == "GUI" or em == "Panel" then self.EditMode = em end
 	local ps = tonumber(self:_get("panelscale", nil))
 	if ps then self.PanelScale = math.clamp(ps, 0.5, 1.5) end
 	local tk = self:_get("togglekey", nil)
 	if tk and Enum.KeyCode[tk] then self.ToggleKey = Enum.KeyCode[tk] end
+end
+
+-- donde se abre "Edit": "GUI" (pestana de la ventana) o "Panel" (dentro del propio panel)
+function Window:SetEditMode(mode)
+	if mode ~= "GUI" and mode ~= "Panel" then return end
+	self.EditMode = mode
+	self:_set("editmode", mode)
+	for _, fn in ipairs(self._editHooks or {}) do pcall(fn) end
 end
 
 function Window:SetVisible(v)
@@ -3578,6 +3605,11 @@ function Window:BuildSettings(cfg)
 	ui:CreateSlider({
 		Name = "Scale", Min = 60, Max = 130, Default = math.floor(win.BaseScale * 100 + 0.5), Increment = 5,
 		Callback = function(v) if win._building then return end win:SetScale(v / 100); win:_set("scale", v / 100) end,
+	})
+	ui:CreateSelector({
+		Name = "Edit opens in", Desc = "Where the Edit sections of panels open", Options = { "GUI", "Panel" },
+		Default = win.EditMode or "GUI",
+		Callback = function(v) if win._building then return end win:SetEditMode(v) end,
 	})
 	ui:CreateSlider({
 		Name = "Panel size", Min = 50, Max = 150, Default = math.floor(win.PanelScale * 100 + 0.5), Increment = 5,
