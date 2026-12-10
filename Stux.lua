@@ -2589,9 +2589,9 @@ end
 
 function Elements:CreateExpand(o)
 	o = type(o) == "table" and o or { Name = o }
-	-- En telefono un desplegable dentro de un panel lo vuelve gigante y tapa los controles:
+	-- Un desplegable dentro de un panel lo vuelve gigante y tapa los controles (sobre todo en telefono):
 	-- el contenido va a una pestana nueva de la ventana (oculta en la lista) con boton para volver.
-	if TOUCH_UI and self.Tab and not self.Tab.Button and self.Window and self.Window.Tab then
+	if self.Tab and not self.Tab.Button and self.Window and self.Window.Tab then
 		local win = self.Window
 		local label = o.Name or "Edit"
 		local tab = win:Tab({ Title = tostring(self.Title or "Panel") .. " - " .. label, Icon = "pencil", Desc = "Edit settings" })
