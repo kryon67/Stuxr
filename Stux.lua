@@ -9,7 +9,7 @@
 ]]
 
 local Stux = {
-	Version = "1.0.0",
+	Version = "1.0.0", Build = "2026-12-09-edit3",
 	Options = {},
 	Themes = {},
 	Window = nil,
@@ -2547,7 +2547,7 @@ function Elements:CreateChips(o)
 end
 
 ---------------------------------- Expand / ToggleExpand
-local function buildExpand(self, title, parent, order, withHeader)
+local function buildExpand(self, title, parent, order, withHeader, capH)
 	local holder = New("Frame", {
 		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = order, Parent = parent,
@@ -2559,7 +2559,23 @@ local function buildExpand(self, title, parent, order, withHeader)
 	}, { Corner(8), Pad(3, 3, 4, 4), List(2) })
 	TRegistry[wrap] = nil
 	local ecol = Collapser(eclip, wrap, false)
-	local sub = subContainer(self, wrap, { Frame = holder })
+	local content = wrap
+	if capH then
+		-- contenido con scroll y alto maximo: el panel nunca se vuelve gigante
+		local list = wrap:FindFirstChildOfClass("UIListLayout")
+		if list then list:Destroy() end
+		content = New("ScrollingFrame", {
+			BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 30), CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, Theme = { ScrollBarImageColor3 = "Accent" },
+			ScrollingDirection = Enum.ScrollingDirection.Y, Parent = wrap,
+		})
+		local cl = List(2)
+		cl.Parent = content
+		local function fit() content.Size = UDim2.new(1, 0, 0, math.clamp(cl.AbsoluteContentSize.Y, 10, capH)) end
+		cl:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
+		task.defer(fit)
+	end
+	local sub = subContainer(self, content, { Frame = holder })
 	local arrow
 	local function setOpen(v)
 		sub.Opened = v
@@ -2655,8 +2671,13 @@ function Elements:CreateExpand(o)
 		end)
 		if okTab and group then return group end
 		warn("[Stux] Edit tab failed, using inline expand: " .. tostring(group))
+		pcall(function()
+			Stux:Notify({ Title = "Stux: Edit tab error", Content = tostring(group), Type = "error", Duration = 12 })
+		end)
 	end
-	local sub = buildExpand(self, o.Name or "Options", self.Container, nextOrder(self.Window), true)
+	local inPanel = self.Tab and not self.Tab.Button
+	local sub = buildExpand(self, o.Name or "Options", self.Container, nextOrder(self.Window), true,
+		inPanel and (TOUCH_UI and 170 or 230) or nil)
 	sub.Title = o.Name
 	if o.Opened then sub:Open() end
 	return sub
@@ -3595,6 +3616,7 @@ function Window:BuildSettings(cfg)
 	win._settingsTab = tab
 
 	win._building = true
+	tab:CreateLabel("Stux build " .. tostring(Stux.Build))
 	local ui = tab:CreateGroup("Interface")
 	local themeDD = ui:Dropdown({
 		Title = "Theme", Values = table.clone(Stux.ThemeOrder), Value = Stux.Theme.Name,
