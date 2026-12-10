@@ -561,6 +561,16 @@ function Stux:Notify(cfg)
 	Registry[ic] = nil
 	ic.ImageColor3 = col
 	ic.ZIndex = 204
+	local hasImage = cfg.Image ~= nil and cfg.Image ~= ""
+	if hasImage then
+		-- foto (avatar) en lugar del icono: sin tinte, recortada en circulo
+		ic.Image = tostring(cfg.Image)
+		ic.ImageColor3 = Color3.new(1, 1, 1)
+		ic.Size = UDim2.fromScale(1, 1)
+		ic.ScaleType = Enum.ScaleType.Crop
+		badge.BackgroundTransparency = 1
+		Corner(17).Parent = ic
+	end
 	badge.Size = UDim2.fromOffset(22, 22)
 	Tween(badge, 0.45, { Size = UDim2.fromOffset(34, 34) }, Enum.EasingStyle.Back)
 
@@ -568,15 +578,19 @@ function Stux:Notify(cfg)
 		BackgroundTransparency = 1, Position = UDim2.fromOffset(46, 0), Size = UDim2.new(1, -46, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 203, Parent = body,
 	}, { List(3) })
-	Label({
-		Text = cfg.Title or "Notification", Font = F_BOLD, TextSize = 15, TextWrapped = true,
-		Size = UDim2.new(1, 0, 0, 18), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 203, Parent = texts,
-	})
+	local noTitle = cfg.Title == false
+	if not noTitle then
+		Label({
+			Text = cfg.Title or "Notification", Font = F_BOLD, TextSize = 15, TextWrapped = true,
+			Size = UDim2.new(1, 0, 0, 18), AutomaticSize = Enum.AutomaticSize.Y, ZIndex = 203, Parent = texts,
+		})
+	end
 	if cfg.Content and cfg.Content ~= "" then
 		Label({
-			Text = tostring(cfg.Content), Font = F_REG, TextSize = 13, TextWrapped = true,
-			Theme = { TextColor3 = "SubText" }, Size = UDim2.new(1, 0, 0, 0),
-			AutomaticSize = Enum.AutomaticSize.Y, TextYAlignment = Enum.TextYAlignment.Top,
+			Text = tostring(cfg.Content), Font = noTitle and F_MED or F_REG, TextSize = noTitle and 14 or 13, TextWrapped = true,
+			Theme = { TextColor3 = noTitle and "Text" or "SubText" },
+			Size = UDim2.new(1, 0, 0, noTitle and 34 or 0),
+			AutomaticSize = Enum.AutomaticSize.Y, TextYAlignment = noTitle and Enum.TextYAlignment.Center or Enum.TextYAlignment.Top,
 			ZIndex = 203, LayoutOrder = 2, Parent = texts,
 		})
 	end
