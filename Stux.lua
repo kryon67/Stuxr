@@ -705,6 +705,7 @@ end
 
 -- Pliegue animado: el contenido se recorta y su alto se interpola
 local Collapsers = setmetatable({}, { __mode = "k" })
+local EditViews = setmetatable({}, { __mode = "k" }) -- pagina de Edit de un panel -> funcion que la abre
 local function Collapser(clip, inner, startOpen)
 	local c = { open = startOpen ~= false, token = 0 }
 	clip.ClipsDescendants = true
@@ -1826,6 +1827,7 @@ function Stux:CreateWindow(cfg)
 			if panel then
 				panel:SetVisible(true)
 				if panel.SetFolded and panel.Folded then panel:SetFolded(false) end
+				if panel._closeEdit then panel._closeEdit(true) end
 			end
 			if e.Section and e.Section.Open and e.Section.Opened == false then e.Section:Open() end
 			-- abre desplegables ocultos que contengan el elemento
@@ -1833,6 +1835,7 @@ function Stux:CreateWindow(cfg)
 			local stop = tab and tab.Page
 			while p and p ~= stop and p ~= Stux.Gui do
 				if Collapsers[p] then Collapsers[p].set(true) end
+				if EditViews[p] then EditViews[p]() end
 				if p:IsA("GuiObject") and p.Visible == false then p.Visible = true end
 				p = p.Parent
 			end
@@ -2587,9 +2590,110 @@ local function buildExpand(self, title, parent, order, withHeader)
 	return sub, holder
 end
 
+-- Edit en paneles flotantes: en vez de desplegar hacia abajo (y agrandar el panel),
+-- reemplaza el contenido del panel por una lista con scroll y un boton para volver.
+local function buildEditPage(panel, title)
+	local win = panel.Window
+	local body, main = panel.Body, panel.Container
+	local rowH = TOUCH_UI and 30 or 26
+	local MIN_H = 150 -- alto minimo (sin escala) de la lista cuando el panel es muy corto
+
+	-- fila "Edit >" dentro del contenido normal del panel
+	local head = New("TextButton", {
+		Text = "", AutoButtonColor = false, Theme = { BackgroundColor3 = "Surface" }, BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, rowH), LayoutOrder = nextOrder(win), Parent = main,
+	}, { Corner(8) })
+	local arrow = Icon(head, "chevron-right", "chevron-right", 14, "SubText")
+	arrow.AnchorPoint, arrow.Position = Vector2.new(0, 0.5), UDim2.new(0, 8, 0.5, 0)
+	local headLbl = Label({
+		Text = title, Font = F_BOLD, TextSize = 12, Theme = { TextColor3 = "SubText" },
+		Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -36, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = head,
+	})
+	head.MouseEnter:Connect(function() Tween(head, 0.15, { BackgroundTransparency = Stux.Theme.T.Hover }) end)
+	head.MouseLeave:Connect(function() Tween(head, 0.15, { BackgroundTransparency = 1 }) end)
+	table.insert(panel.Tab.Elements, { Frame = head, Obj = { Title = title }, Section = sectionRef(panel) })
+
+	-- pagina de edicion (oculta): barra para volver + lista con scroll
+	local view = New("Frame", {
+		Name = "EditView", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+		LayoutOrder = 2, Visible = false, Parent = body,
+	}, { List(4) })
+	local back = New("TextButton", {
+		Text = "", AutoButtonColor = false, Theme = { BackgroundColor3 = "Surface" }, BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, rowH), LayoutOrder = 1, Parent = view,
+	}, { Corner(8) })
+	local backIc = Icon(back, "chevron-right", "chevron-right", 14, "Accent")
+	backIc.AnchorPoint, backIc.Position, backIc.Rotation = Vector2.new(0, 0.5), UDim2.new(0, 8, 0.5, 0), 180
+	Label({
+		Text = title, Font = F_BOLD, TextSize = 12, Theme = { TextColor3 = "Text" },
+		Position = UDim2.fromOffset(28, 0), Size = UDim2.new(1, -36, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd,
+		Parent = back,
+	})
+	back.MouseEnter:Connect(function() Tween(back, 0.15, { BackgroundTransparency = Stux.Theme.T.Hover }) end)
+	back.MouseLeave:Connect(function() Tween(back, 0.15, { BackgroundTransparency = 1 }) end)
+
+	local lay = List(3)
+	local scroll = New("ScrollingFrame", {
+		BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 100), CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, Theme = { ScrollBarImageColor3 = "Accent" },
+		ScrollingDirection = Enum.ScrollingDirection.Y, LayoutOrder = 2, Parent = view,
+	}, { lay, Pad(2, 2, 2, 6) })
+
+	local sub = subContainer(panel, scroll, { Frame = view, Title = title, Opened = false, IsEditPage = true })
+
+	local function uiScale()
+		local sc = panel.UIScale and panel.UIScale.Scale or 1
+		return sc > 0 and sc or 1
+	end
+	-- la lista nunca es mas alta que el contenido que reemplaza: si hay mas, hace scroll
+	local function fit()
+		local content = lay.AbsoluteContentSize.Y / uiScale() + 4
+		local target = math.max(panel._mainH or 0, MIN_H)
+		local avail = math.max(40, target - rowH - 4)
+		scroll.Size = UDim2.new(1, 0, 0, math.min(content, avail))
+	end
+	lay:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(fit)
+	if panel.UIScale then panel.UIScale:GetPropertyChangedSignal("Scale"):Connect(fit) end
+
+	local close
+	local function open()
+		if view.Visible then return end
+		if panel._closeEdit and panel._closeEdit ~= close then panel._closeEdit(true) end
+		if main.Visible and main.AbsoluteSize.Y > 0 then panel._mainH = main.AbsoluteSize.Y / uiScale() end
+		main.Visible = false
+		view.Visible = true
+		sub.Opened = true
+		panel._closeEdit = close
+		scroll.CanvasPosition = Vector2.zero
+		fit()
+	end
+	function close()
+		if not view.Visible then return end
+		view.Visible = false
+		main.Visible = true
+		sub.Opened = false
+		if panel._closeEdit == close then panel._closeEdit = nil end
+	end
+	EditViews[view] = open
+	head.MouseButton1Click:Connect(open)
+	back.MouseButton1Click:Connect(function() close() end)
+
+	function sub:Open() open() end
+	function sub:Close() close() end
+	function sub:ToggleOpen() if view.Visible then close() else open() end end
+	function sub:SetTitle(t) title = t; headLbl.Text = t end
+	return sub
+end
+
 function Elements:CreateExpand(o)
 	o = type(o) == "table" and o or { Name = o }
-	local sub = buildExpand(self, o.Name or "Options", self.Container, nextOrder(self.Window), true)
+	local sub
+	if self.IsFloat and self.Body then
+		sub = buildEditPage(self, o.Name or "Edit")
+	else
+		sub = buildExpand(self, o.Name or "Options", self.Container, nextOrder(self.Window), true)
+	end
 	sub.Title = o.Name
 	if o.Opened then sub:Open() end
 	return sub
@@ -2923,6 +3027,11 @@ function Window:CreateFloat(name, o)
 		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = bodyClip,
 	}, { List(3), Pad(8, 22, 8, 8) })
 	local fold = Collapser(bodyClip, body, true)
+	-- contenido normal del panel (se oculta entero cuando se abre un Edit)
+	local main = New("Frame", {
+		Name = "Main", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+		LayoutOrder = 1, Parent = body,
+	}, { List(3) })
 
 	-- asa de redimensionar igual que la de la ventana principal (mismo icono)
 	local grip = New("TextButton", {
@@ -2936,11 +3045,17 @@ function Window:CreateFloat(name, o)
 	grip.MouseLeave:Connect(function() Tween(gIcon, 0.2, { ImageColor3 = Stux.Theme.SubText }) end)
 
 	local panel = setmetatable({
-		Container = body, Window = win, Tab = { Elements = {}, Sections = {} }, Compact = true,
+		Container = main, Body = body, IsFloat = true, Window = win, Tab = { Elements = {}, Sections = {} }, Compact = true,
 		Frame = frame, UIScale = scale, Name = name, Title = name, _toggles = {}, visible = false, Folded = false,
 		DefaultPos = pos,
 	}, Elements)
 	table.insert(win.FloatPanels, panel)
+	-- alto actual del contenido normal (sin escala): la lista de Edit usa este alto como tope
+	main:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if main.Visible and main.AbsoluteSize.Y > 0 then
+			panel._mainH = main.AbsoluteSize.Y / math.max(scale.Scale, 0.01)
+		end
+	end)
 
 	local showToken = 0
 	function panel:GetVisible() return panel.visible end
