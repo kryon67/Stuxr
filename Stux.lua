@@ -2315,10 +2315,86 @@ function Elements:Button(cfg)
 	function obj:Destroy() btn:Destroy() end
 	function obj:Lock() obj.Locked = true end
 	function obj:Unlock() obj.Locked = false end
+	local suppressClick = false
 	btn.MouseButton1Click:Connect(function()
 		if obj.Locked then return end
+		if suppressClick then suppressClick = false return end
 		safeCall(cfg.Callback)
 	end)
+
+	-- Keybind editable (solo botones de los paneles flotantes): click derecho (o mantener pulsado en tactil)
+	local win, panel = self.Window, nil
+	for _, pn in ipairs(win.FloatPanels or {}) do
+		if pn.Tab == self.Tab then panel = pn break end
+	end
+	if panel then
+		local bindKey = "bind/" .. tostring(panel.Name) .. "/" .. tostring(cfg.Title)
+		local bound = tostring(win:_get(bindKey, "None"))
+		if bound ~= "None" and not Enum.KeyCode[bound] then bound = "None" end
+		local listening, listenId = false, 0
+		local keyLbl = Label({
+			Text = "", Font = F_BOLD, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Center,
+			Theme = { TextColor3 = primary and "OnAccent" or "SubText" }, Size = UDim2.new(0, 0, 1, 0),
+			AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 3, Visible = false, Parent = center,
+		})
+		local function show()
+			if listening then
+				keyLbl.Text = "[ press a key ]"
+				keyLbl.Visible = true
+			elseif bound ~= "None" then
+				keyLbl.Text = "[" .. bound .. "]"
+				keyLbl.Visible = true
+			else
+				keyLbl.Visible = false
+			end
+		end
+		show()
+		function obj:SetKey(k, silent)
+			bound = typeof(k) == "EnumItem" and k.Name or tostring(k or "None")
+			if bound ~= "None" and not Enum.KeyCode[bound] then bound = "None" end
+			listening = false
+			show()
+			if not silent then win:_set(bindKey, bound) end
+		end
+		function obj:GetKey() return bound end
+		local function startListening()
+			if obj.Locked then return end
+			listening = true
+			listenId = listenId + 1
+			local id = listenId
+			show()
+			task.delay(8, function() if listening and listenId == id then listening = false show() end end)
+		end
+		btn.MouseButton2Click:Connect(startListening)
+		if TOUCH_UI then
+			local downId = 0
+			btn.MouseButton1Down:Connect(function()
+				downId = downId + 1
+				local id = downId
+				task.delay(0.6, function()
+					if id == downId and btn.Parent and not listening then
+						suppressClick = true
+						startListening()
+					end
+				end)
+			end)
+			btn.MouseButton1Up:Connect(function() downId = downId + 1 end)
+			btn.MouseLeave:Connect(function() downId = downId + 1 end)
+		end
+		table.insert(win.Conns, UIS.InputBegan:Connect(function(i, gpe)
+			if i.UserInputType ~= Enum.UserInputType.Keyboard then return end
+			if listening then
+				if i.KeyCode == Enum.KeyCode.Backspace or i.KeyCode == Enum.KeyCode.Escape then
+					obj:SetKey("None")
+				elseif i.KeyCode ~= Enum.KeyCode.Unknown then
+					obj:SetKey(i.KeyCode)
+				end
+				return
+			end
+			if gpe or bound == "None" or obj.Locked then return end
+			if i.KeyCode.Name == bound and btn.Parent then safeCall(cfg.Callback) end
+		end))
+	end
 	table.insert(self.Tab.Elements, { Frame = btn, Obj = obj, Section = sectionRef(self) })
 	return obj
 end
