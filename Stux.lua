@@ -2315,19 +2315,17 @@ function Elements:Button(cfg)
 	function obj:Destroy() btn:Destroy() end
 	function obj:Lock() obj.Locked = true end
 	function obj:Unlock() obj.Locked = false end
-	local suppressClick = false
 	btn.MouseButton1Click:Connect(function()
 		if obj.Locked then return end
-		if suppressClick then suppressClick = false return end
 		safeCall(cfg.Callback)
 	end)
 
-	-- Keybind editable (solo botones de los paneles flotantes): click derecho (o mantener pulsado en tactil)
+	-- Keybind editable (solo botones de los paneles flotantes): click derecho (no en telefono)
 	local win, panel = self.Window, nil
 	for _, pn in ipairs(win.FloatPanels or {}) do
 		if pn.Tab == self.Tab then panel = pn break end
 	end
-	if panel then
+	if panel and not TOUCH_UI then
 		local bindKey = "bind/" .. tostring(panel.Name) .. "/" .. tostring(cfg.Title)
 		local bound = tostring(win:_get(bindKey, "None"))
 		if bound ~= "None" and not Enum.KeyCode[bound] then bound = "None" end
@@ -2366,21 +2364,6 @@ function Elements:Button(cfg)
 			task.delay(8, function() if listening and listenId == id then listening = false show() end end)
 		end
 		btn.MouseButton2Click:Connect(startListening)
-		if TOUCH_UI then
-			local downId = 0
-			btn.MouseButton1Down:Connect(function()
-				downId = downId + 1
-				local id = downId
-				task.delay(0.6, function()
-					if id == downId and btn.Parent and not listening then
-						suppressClick = true
-						startListening()
-					end
-				end)
-			end)
-			btn.MouseButton1Up:Connect(function() downId = downId + 1 end)
-			btn.MouseLeave:Connect(function() downId = downId + 1 end)
-		end
 		table.insert(win.Conns, UIS.InputBegan:Connect(function(i, gpe)
 			if i.UserInputType ~= Enum.UserInputType.Keyboard then return end
 			if listening then
