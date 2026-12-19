@@ -34,6 +34,10 @@ local HttpService = game:GetService("HttpService")
 local LocalPlayer = Players.LocalPlayer
 
 local IsMobile = UIS.TouchEnabled and not UIS.KeyboardEnabled
+-- Factor para tus propios billboards/ESP/textos: Stux.MobileFactor (0.7 en celular, 1 en PC)
+Stux.IsMobile = IsMobile
+Stux.MobileFactor = IsMobile and 0.7 or 1
+function Stux.Scaled(n) return n * Stux.MobileFactor end
 local MB1 = Enum.UserInputType.MouseButton1
 local TOUCH = Enum.UserInputType.Touch
 local MOVE = Enum.UserInputType.MouseMovement
@@ -475,6 +479,11 @@ local NotifyHolder = New("Frame", {
 })
 local NotifyList = List(8, nil, Enum.HorizontalAlignment.Right, Enum.VerticalAlignment.Bottom)
 NotifyList.Parent = NotifyHolder
+if IsMobile then
+	local ns = 0.7
+	New("UIScale", { Scale = ns, Parent = NotifyHolder })
+	NotifyHolder.Size = UDim2.new(0, 300, 1 / ns, -32 / ns)
+end
 
 local NOTIFY_POS = {
 	BottomRight  = { Vector2.new(1, 1),   UDim2.new(1, -16, 1, -16),   Enum.HorizontalAlignment.Right,  Enum.VerticalAlignment.Bottom, 1, 0 },
@@ -1569,8 +1578,9 @@ function Stux:CreateWindow(cfg)
 		Size = size, Parent = self.Gui,
 	})
 	local scale = New("UIScale", { Scale = 0.92, Parent = root })
-	if IsMobile then scale.Scale = 0.8 end
-	win.BaseScale = IsMobile and 0.85 or 1
+	if IsMobile then scale.Scale = 0.55 end
+	win.BaseScale = IsMobile and 0.62 or 1
+	win.MainMul = 1 -- multiplicador propio de la ventana principal (lo cambia el grip)
 
 	-- Sombra suave
 	New("ImageLabel", {
@@ -1713,23 +1723,32 @@ function Stux:CreateWindow(cfg)
 	})
 	Icon(grip, "move-diagonal-2", "move-diagonal-2", 12, "SubText").ZIndex = 21
 	do
-		local resizing, startIn, startSize = false
+		-- Arrastrar hacia dentro = toda la ventana mas pequena; hacia fuera = mas grande.
+		-- La esquina superior izquierda se queda fija y el grip sigue al dedo/cursor.
+		local resizing, startIn, s0, p0, sz0 = false
 		grip.InputBegan:Connect(function(i)
-			if isPress(i) then resizing, startIn, startSize = true, i.Position, root.Size end
+			if isPress(i) then
+				resizing, startIn, s0, p0 = true, i.Position, scale.Scale, root.Position
+				sz0 = Vector2.new(root.Size.X.Offset, root.Size.Y.Offset)
+			end
 		end)
 		table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
 			if isPress(i) and resizing then
 				resizing = false
-				win:_set("main/size", { root.Size.X.Offset, root.Size.Y.Offset })
+				win:_set("mainmul", win.MainMul)
+				local p = root.Position
+				win:_set("main/pos", { p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset })
 			end
 		end))
 		table.insert(win.Conns, UIS.InputChanged:Connect(function(i)
 			if resizing and isMove(i) then
-				local d = (i.Position - startIn) / scale.Scale
-				root.Size = UDim2.fromOffset(
-					math.clamp(startSize.X.Offset + d.X, 460, 1100),
-					math.clamp(startSize.Y.Offset + d.Y, 300, 800)
-				)
+				local d = i.Position - startIn
+				local r = 1 + (d.X / math.max(sz0.X * s0, 1) + d.Y / math.max(sz0.Y * s0, 1)) / 2
+				local abs = math.clamp(s0 * r, 0.3, 2)
+				win.MainMul = abs / win.BaseScale
+				scale.Scale = abs
+				root.Position = UDim2.new(p0.X.Scale, p0.X.Offset + sz0.X * (abs - s0) / 2,
+					p0.Y.Scale, p0.Y.Offset + sz0.Y * (abs - s0) / 2)
 			end
 		end))
 	end
@@ -1770,7 +1789,7 @@ function Stux:CreateWindow(cfg)
 		Tween(bScale, 0.2, { Scale = 0 })
 		task.delay(0.2, function() if win.Visible then bubble.Visible = false end end)
 		root.Visible = true
-		Tween(scale, 0.4, { Scale = win.BaseScale }, Enum.EasingStyle.Back)
+		Tween(scale, 0.4, { Scale = win.BaseScale * win.MainMul }, Enum.EasingStyle.Back)
 	end
 	function win:Close()
 		win.Visible = false
@@ -1952,7 +1971,7 @@ function Stux:CreateWindow(cfg)
 	end)
 
 	-- Entrada
-	Tween(scale, 0.5, { Scale = win.BaseScale }, Enum.EasingStyle.Back)
+	Tween(scale, 0.5, { Scale = win.BaseScale * win.MainMul }, Enum.EasingStyle.Back)
 	return win
 end
 
@@ -2202,11 +2221,9 @@ function Window:SettingsTab(cfg)
 		ChangedCallback = function(k) if k ~= "None" then win.ToggleKey = Enum.KeyCode[k] end end,
 	})
 	ui:Slider({
-		Title = "Escala", Value = { Min = 60, Max = 130, Default = math.floor(win.BaseScale * 100) }, Step = 5,
+		Title = "Escala", Value = { Min = 30, Max = 130, Default = math.floor(win.BaseScale * 100) }, Step = 5,
 		Callback = function(v)
-			win.BaseScale = v / 100
-			local sc = win.Main.Parent:FindFirstChildOfClass("UIScale")
-			if sc then Tween(sc, 0.2, { Scale = win.BaseScale }) end
+			win:SetScale(v / 100)
 		end,
 	})
 
@@ -3032,7 +3049,9 @@ function Window:CreateFloat(name, o)
 	outline.Parent = frame
 	local visKey = "vis/float/" .. tostring(name)
 	local wKey = "w/float/" .. tostring(name)
-	local function S() return win.BaseScale * win.PanelScale end
+	local mulKey = "pm/float/" .. tostring(name)
+	local panelMul = math.clamp(tonumber(win:_get(mulKey, nil)) or 1, 0.3, 3)
+	local function S() return win.BaseScale * win.PanelScale * panelMul end
 	local savedW = tonumber(win:_get(wKey, nil))
 	if savedW then width = math.clamp(savedW, 150, 460); frame.Size = UDim2.fromOffset(width, 0) end
 	local scale = New("UIScale", { Scale = S(), Parent = frame })
@@ -3041,16 +3060,22 @@ function Window:CreateFloat(name, o)
 
 	-- cabecera
 	local hh = touch and 40 or 36
+	-- cabecera: el fondo es mas alto que la cabecera y se recorta, asi solo las
+	-- esquinas de arriba quedan redondeadas y encajan con el panel
 	local header = New("Frame", {
-		Theme = { BackgroundColor3 = "Sidebar" }, Size = UDim2.new(1, 0, 0, hh), LayoutOrder = 1, Parent = frame,
+		BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, hh), LayoutOrder = 1, ClipsDescendants = true, Parent = frame,
 	})
-	-- linea de acento animada arriba
 	New("Frame", {
-		Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 3, Parent = header,
-	}, { BindGradient(New("UIGradient")) })
+		Theme = { BackgroundColor3 = "Sidebar" }, Size = UDim2.new(1, 0, 1, 20), BorderSizePixel = 0, Parent = header,
+	}, { Corner(14) })
+	-- linea de acento animada: pegada al borde superior, dentro de las curvas
+	New("Frame", {
+		Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -28, 0, 2),
+		BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = 3, Parent = header,
+	}, { Corner(1), BindGradient(New("UIGradient")) })
 	New("Frame", {
 		Theme = { BackgroundColor3 = "Stroke" }, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0),
-		Size = UDim2.new(1, 0, 0, 1), BorderSizePixel = 0, Parent = header,
+		Size = UDim2.new(1, 0, 0, 1), BorderSizePixel = 0, ZIndex = 2, Parent = header,
 	})
 	local lead = 12
 	if o.Icon then
@@ -3198,19 +3223,25 @@ function Window:CreateFloat(name, o)
 	foldBtn.MouseButton1Click:Connect(function() panel:SetFolded(not panel.Folded) end)
 	if win:_get(minKey, false) == true then panel:SetFolded(true, true) end
 
-	-- redimensionar (mismo metodo que la ventana principal: delta / escala)
+	-- redimensionar = reescalar TODO el panel (adentro mas chico, afuera mas grande)
 	do
-		local resizing, startIn, startW = false
+		local resizing, startIn, s0, w0, h0 = false
 		grip.InputBegan:Connect(function(i)
-			if isPress(i) then resizing, startIn, startW = true, i.Position, width end
+			if isPress(i) then
+				resizing, startIn, s0 = true, i.Position, scale.Scale
+				w0, h0 = math.max(frame.AbsoluteSize.X, 1), math.max(frame.AbsoluteSize.Y, 1)
+			end
 		end)
 		table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
-			if resizing and isPress(i) then resizing = false; win:_set(wKey, width) end
+			if resizing and isPress(i) then resizing = false; win:_set(mulKey, panelMul) end
 		end))
 		table.insert(win.Conns, UIS.InputChanged:Connect(function(i)
 			if resizing and isMove(i) then
-				width = math.clamp(startW + (i.Position.X - startIn.X) / scale.Scale, 150, 460)
-				frame.Size = UDim2.fromOffset(width, 0)
+				local d = i.Position - startIn
+				local r = 1 + (d.X / w0 + d.Y / h0) / 2
+				local base = math.max(win.BaseScale * win.PanelScale, 0.01)
+				panelMul = math.clamp(s0 * r / base, 0.3, 3)
+				scale.Scale = S()
 			end
 		end))
 	end
@@ -3623,6 +3654,8 @@ function Window:_restore()
 	if sc then
 		self.BaseScale = sc
 	end
+	local mm = tonumber(self:_get("mainmul", nil))
+	if mm then self.MainMul = math.clamp(mm, 0.2, 4) end
 	local mp, ms, bp = self:_get("main/pos", nil), self:_get("main/size", nil), self:_get("bubble/pos", nil)
 	if self.Root then
 		if type(ms) == "table" and ms[1] then
@@ -3651,7 +3684,7 @@ end
 function Window:SetScale(s)
 	self.BaseScale = s
 	local sc = self.Main.Parent:FindFirstChildOfClass("UIScale")
-	if sc then Tween(sc, 0.2, { Scale = s }) end
+	if sc then Tween(sc, 0.2, { Scale = s * (self.MainMul or 1) }) end
 	self:_applyPanelScales()
 end
 
@@ -3722,7 +3755,7 @@ function Window:BuildSettings(cfg)
 		Callback = function(v) if win._building then return end win:SetTransparency(v / 100); win:_set("glass", v / 100) end,
 	})
 	ui:CreateSlider({
-		Name = "Scale", Min = 60, Max = 130, Default = math.floor(win.BaseScale * 100 + 0.5), Increment = 5,
+		Name = "Scale", Min = 30, Max = 130, Default = math.floor(win.BaseScale * 100 + 0.5), Increment = 5,
 		Callback = function(v) if win._building then return end win:SetScale(v / 100); win:_set("scale", v / 100) end,
 	})
 	ui:CreateSlider({
