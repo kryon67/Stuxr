@@ -125,6 +125,12 @@ addPreset(buildLight("Light", "#6366F1", "#8B5CF6"))
 -- Personalizable (se edita en Settings o con Stux:SetCustom)
 Stux.Custom = { Background = hex("#070D10"), Accent = hex("#40E0D0"), Accent2 = hex("#8C64DC") }
 addPreset(buildDark("Custom", Stux.Custom.Background, Stux.Custom.Accent, Stux.Custom.Accent2))
+-- Holiday: rojo y verde navidenos. No aparece en el desplegable, lo activa el toggle "Holiday" de Settings
+do
+	local t = buildDark("Holiday", "#100808", "#E63946", "#2EC46A")
+	t.Stroke = hex("#3A1D1F")
+	Stux.Themes.Holiday = t
+end
 
 -- Stux.Theme es una tabla fija (los scripts la guardan) que siempre refleja el tema activo
 Stux.Theme = {}
@@ -3664,6 +3670,7 @@ function Window:_restore()
 		if type(mp) == "table" and mp[4] then self.Root.Position = UDim2.new(mp[1], mp[2], mp[3], mp[4]) end
 	end
 	if type(bp) == "table" and bp[4] and self.Bubble then self.Bubble.Position = UDim2.new(bp[1], bp[2], bp[3], bp[4]) end
+	if self:_get("holiday", false) == true then pcall(self.SetHoliday, self, true, true) end
 	local ps = tonumber(self:_get("panelscale", nil))
 	if ps then self.PanelScale = math.clamp(ps, 0.5, 1.5) end
 	local tk = self:_get("togglekey", nil)
@@ -3725,6 +3732,82 @@ end
 ----------------------------------------------------------------------
 -- Pestana de ajustes
 ----------------------------------------------------------------------
+----------------------------------------------------------------------
+-- Holiday: tema rojo/verde + gorro de Santa sobre la ventana
+----------------------------------------------------------------------
+Stux.HatUrl = "https://raw.githubusercontent.com/kryon67/Stuxr/main/assets/santa_hat.png"
+local HAT_FILE = "Stux_santa_hat.png"
+
+local function hatAsset()
+	if Stux._hatAsset then return Stux._hatAsset end
+	local getasset = getcustomasset or getsynasset
+	if not (hasFS and getasset and isfile) then return nil end
+	local ok, id = pcall(function()
+		if not isfile(HAT_FILE) then writefile(HAT_FILE, game:HttpGet(Stux.HatUrl)) end
+		return getasset(HAT_FILE)
+	end)
+	if ok and id then Stux._hatAsset = id; return id end
+	return nil
+end
+
+function Window:_unmountHat()
+	if self._hat then pcall(function() self._hat:Destroy() end); self._hat = nil end
+end
+
+function Window:_mountHat()
+	self:_unmountHat()
+	if not self.Root then return end
+	local hat = New("Frame", {
+		Name = "SantaHat", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromOffset(-8, 16), Size = UDim2.fromOffset(70, 62), Rotation = -14,
+		ZIndex = 300, Active = false, Parent = self.Root,
+	})
+	self._hat = hat
+	-- dibujo de respaldo (por si el ejecutor no puede descargar el PNG)
+	local function fallback()
+		if not hat.Parent or hat:FindFirstChild("Img") then return end
+		local body = New("Frame", { BackgroundColor3 = Color3.fromRGB(214, 40, 40), BorderSizePixel = 0,
+			Position = UDim2.fromScale(0.12, 0.08), Size = UDim2.fromScale(0.62, 0.66), ZIndex = 300, Parent = hat },
+			{ New("UICorner", { CornerRadius = UDim.new(0.45, 0) }) })
+		New("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
+			Position = UDim2.fromScale(0.02, 0.66), Size = UDim2.fromScale(0.78, 0.26), ZIndex = 301, Parent = hat },
+			{ New("UICorner", { CornerRadius = UDim.new(0.5, 0) }) })
+		New("Frame", { BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
+			Position = UDim2.fromScale(0.68, 0.22), Size = UDim2.fromScale(0.22, 0.24), ZIndex = 301, Parent = hat },
+			{ New("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+	end
+	task.spawn(function()
+		local id = hatAsset()
+		if not hat.Parent then return end
+		if id then
+			New("ImageLabel", { Name = "Img", BackgroundTransparency = 1, Image = id, Size = UDim2.fromScale(1, 1),
+				ScaleType = Enum.ScaleType.Fit, ZIndex = 300, Parent = hat })
+		else
+			fallback()
+		end
+	end)
+end
+
+-- Activa/desactiva el modo Holiday (tema rojo/verde + gorro). Se guarda en la config.
+function Window:SetHoliday(on, noSave)
+	on = on and true or false
+	if on == (self.Holiday == true) then return end
+	self.Holiday = on
+	if on then
+		local cur = Stux.Theme.Name
+		if cur and cur ~= "Holiday" then self._holidayPrev = cur; self:_set("holiday_prev", cur) end
+		Stux:SetTheme("Holiday", noSave)
+		self:_mountHat()
+	else
+		local prev = self._holidayPrev or self:_get("holiday_prev", nil)
+		if type(prev) ~= "string" or prev == "Holiday" or not Stux.Themes[prev] then prev = Stux.ThemeOrder[1] or "Stux" end
+		self:_unmountHat()
+		Stux:SetTheme(prev, noSave)
+	end
+	self:_set("holiday", on)
+	if not noSave then pcall(self._save, self) end
+end
+
 function Window:BuildSettings(cfg)
 	cfg = cfg or {}
 	local win = self
@@ -3740,6 +3823,12 @@ function Window:BuildSettings(cfg)
 		Callback = function(v)
 			if win._building or type(v) ~= "string" then return end
 			-- cualquier seleccion nueva se aplica y sobrescribe el guardado
+			if win.Holiday then
+				win.Holiday = false
+				win:_unmountHat()
+				win:_set("holiday", false)
+				if win._holidayToggle and win._holidayToggle.Set then win._holidayToggle:Set(false, true) end
+			end
 			Stux:SetTheme(v)
 		end,
 	})
@@ -3750,6 +3839,11 @@ function Window:BuildSettings(cfg)
 		end
 	end)
 	win._themeSel = themeDD
+	win._holidayToggle = ui:CreateToggle({
+		Name = "Holiday", Desc = "Christmas colors (red and green) and a Santa hat", Icon = "gift",
+		Default = win.Holiday == true,
+		Callback = function(v) if win._building then return end win:SetHoliday(v) end,
+	})
 	ui:CreateSlider({
 		Name = "Window transparency", Min = 0, Max = 60, Default = math.floor(win.GlassExtra * 100 + 0.5), Increment = 5,
 		Callback = function(v) if win._building then return end win:SetTransparency(v / 100); win:_set("glass", v / 100) end,
