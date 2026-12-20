@@ -9,7 +9,7 @@
 ]]
 
 local Stux = {
-	Version = "1.0.0",
+	Version = "1.1.0",
 	Options = {},
 	Themes = {},
 	Window = nil,
@@ -674,7 +674,7 @@ local function Draggable(handle, target, conns)
 	local state = { Moved = false, Dragging = false }
 	local startPos, startIn
 	table.insert(conns, handle.InputBegan:Connect(function(i)
-		if isPress(i) then
+		if isPress(i) and not state.Locked then
 			state.Dragging, state.Moved = true, false
 			startIn, startPos = i.Position, target.Position
 			local c
@@ -716,6 +716,51 @@ local function Slide(frame, window, onMove)
 			if window.CurrentPage then window.CurrentPage.ScrollingEnabled = true end
 		end
 	end))
+end
+
+local function LockButton(parent, size, iconSize, xOff, initial, onChange)
+	local locked = initial == true
+	local hover = false
+	local b = New("TextButton", {
+		Name = "LockButton", Text = "", AutoButtonColor = false,
+		BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(size, size), AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, xOff, 0.5, 1), Parent = parent,
+	}, { Corner(8) })
+	local ring = New("UIStroke", {
+		Thickness = 1, Color = Stux.Theme.Accent, Transparency = 1,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = b,
+	})
+	local ic = Icon(b, "lock-open", "lock", iconSize, "SubText")
+	local sc = New("UIScale", { Parent = b })
+	local api = { Button = b }
+	local function paint(instant)
+		local t = instant and 0 or 0.2
+		ic.Image = Stux:GetIcon(locked and "lock" or "lock-open") or Stux:GetIcon("lock") or ""
+		Registry[ic] = { ImageColor3 = locked and "Accent" or "SubText" }
+		b.BackgroundColor3 = locked and Stux.Theme.Accent or Color3.new(1, 1, 1)
+		Tween(ic, t, { ImageColor3 = locked and Stux.Theme.Accent or (hover and Stux.Theme.Text or Stux.Theme.SubText) })
+		Tween(b, t, { BackgroundTransparency = locked and 0.82 or (hover and 0.88 or 1) })
+		Tween(ring, t, { Color = Stux.Theme.Accent, Transparency = locked and 0.45 or 1 })
+	end
+	function api.Get() return locked end
+	function api.Set(v, silent)
+		v = v == true
+		if v == locked then return end
+		locked = v
+		paint()
+		ic.Rotation = v and -18 or 18
+		Tween(ic, 0.35, { Rotation = 0 }, Enum.EasingStyle.Back)
+		if not silent and onChange then onChange(v) end
+	end
+	b.MouseEnter:Connect(function() hover = true; paint() end)
+	b.MouseLeave:Connect(function() hover = false; paint(); Tween(sc, 0.2, { Scale = 1 }) end)
+	b.MouseButton1Down:Connect(function() Tween(sc, 0.08, { Scale = 0.86 }) end)
+	b.MouseButton1Up:Connect(function() Tween(sc, 0.3, { Scale = 1 }, Enum.EasingStyle.Back) end)
+	b.MouseButton1Click:Connect(function() api.Set(not locked) end)
+	table.insert(Refreshers, function() if b.Parent then paint(true) end end)
+	paint(true)
+	return api
 end
 
 local function safeCall(fn, ...)
@@ -1649,12 +1694,19 @@ function Stux:CreateWindow(cfg)
 	end
 	local closeBtn = topBtn("x", -12)
 	local minBtn = topBtn("minus", -44)
+	local mainDrag
+	local mainLock = LockButton(top, 28, 15, -76, win:_get("lock/main", false) == true, function(v)
+		if mainDrag then mainDrag.Locked = v end
+		win:_set("lock/main", v)
+		Stux:Notify({ Title = v and "Window locked" or "Window unlocked", Content = v and "The window can't be moved." or "The window can be moved again.", Duration = 2 })
+	end)
+	win.LockButton = mainLock
 
 	local searchBox
 	if not IsMobile or size.X.Offset > 500 then
 		local sFrame = New("Frame", {
 			Theme = { BackgroundColor3 = "Field" }, Size = UDim2.fromOffset(IsMobile and 120 or 170, 28),
-			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -80, 0.5, 0), Parent = top,
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -112, 0.5, 0), Parent = top,
 		}, { Corner(8), Stroke() })
 		Icon(sFrame, "search", "search", 13, "SubText").Position = UDim2.new(0, 16, 0.5, 0)
 		searchBox = New("TextBox", {
@@ -1760,7 +1812,8 @@ function Stux:CreateWindow(cfg)
 	end
 
 	win.Root = root
-	local mainDrag = Draggable(top, root, win.Conns)
+	mainDrag = Draggable(top, root, win.Conns)
+	mainDrag.Locked = mainLock.Get()
 	table.insert(win.Conns, UIS.InputEnded:Connect(function(i)
 		if isPress(i) and mainDrag.Moved then
 			task.delay(0.1, function()
@@ -2589,7 +2642,7 @@ function Elements:CreateChips(o)
 		AutomaticSize = Enum.AutomaticSize.Y, Parent = wrap,
 	}, { New("UIGridLayout", {
 		CellPadding = UDim2.fromOffset(gap, gap),
-		CellSize = UDim2.new(1 / cols, -(gap * (cols - 1)) / cols, 0, TOUCH_UI and 32 or 28),
+		CellSize = UDim2.new(1 / cols, -(gap * (cols - 1)) / cols, 0, TOUCH_UI and 36 or 31),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}) })
 	local chips = {}
@@ -2597,7 +2650,7 @@ function Elements:CreateChips(o)
 		local on = (item.Default or item.Value) == true
 		local btn = New("TextButton", {
 			Text = "", AutoButtonColor = false, Theme = { BackgroundColor3 = "Field" }, LayoutOrder = i, Parent = grid,
-		}, { Corner(8) })
+		}, { Corner(9) })
 		local st = Stroke()
 		st.Parent = btn
 		local dot = New("Frame", {
@@ -2606,7 +2659,7 @@ function Elements:CreateChips(o)
 		}, { Corner(4), BindGradient(New("UIGradient")) })
 		local dotStroke = New("UIStroke", { Thickness = 1, Theme = { Color = "SubText" }, Parent = dot })
 		local lbl = Label({
-			Text = tostring(item.Name), Font = F_MED, TextSize = 11, TextTruncate = Enum.TextTruncate.AtEnd,
+			Text = tostring(item.Name), Font = F_MED, TextSize = 12, TextTruncate = Enum.TextTruncate.AtEnd,
 			Position = UDim2.fromOffset(26, 0), Size = UDim2.new(1, -32, 1, 0), Parent = btn,
 		})
 		local chip = { Row = btn, Frame = btn, Title = item.Name, Value = on }
@@ -2656,7 +2709,7 @@ local function buildExpand(self, title, parent, order, withHeader)
 	local wrap = New("Frame", {
 		Theme = { BackgroundColor3 = "Field" }, BackgroundTransparency = 0.7, Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y, Parent = eclip,
-	}, { Corner(8), Pad(3, 3, 4, 4), List(2) })
+	}, { Corner(10), Stroke(), Pad(4, 4, 5, 5), List(3) })
 	TRegistry[wrap] = nil
 	local ecol = Collapser(eclip, wrap, false)
 	local sub = subContainer(self, wrap, { Frame = holder })
@@ -2718,10 +2771,11 @@ local function buildEditPage(panel, title)
 		Name = "EditView", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = 2, Visible = false, Parent = body,
 	}, { List(4) })
+	local BACK_T = 0.6
 	local back = New("TextButton", {
-		Text = "", AutoButtonColor = false, Theme = { BackgroundColor3 = "Surface" }, BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, rowH), LayoutOrder = 1, Parent = view,
-	}, { Corner(8) })
+		Text = "", AutoButtonColor = false, Theme = { BackgroundColor3 = "Surface" }, BackgroundTransparency = BACK_T,
+		Size = UDim2.new(1, 0, 0, rowH + 2), LayoutOrder = 1, Parent = view,
+	}, { Corner(9), Stroke() })
 	local backIc = Icon(back, "chevron-right", "chevron-right", 14, "Accent")
 	backIc.AnchorPoint, backIc.Position, backIc.Rotation = Vector2.new(0, 0.5), UDim2.new(0, 8, 0.5, 0), 180
 	Label({
@@ -2730,7 +2784,7 @@ local function buildEditPage(panel, title)
 		Parent = back,
 	})
 	back.MouseEnter:Connect(function() Tween(back, 0.15, { BackgroundTransparency = Stux.Theme.T.Hover }) end)
-	back.MouseLeave:Connect(function() Tween(back, 0.15, { BackgroundTransparency = 1 }) end)
+	back.MouseLeave:Connect(function() Tween(back, 0.15, { BackgroundTransparency = BACK_T }) end)
 
 	local lay = List(3)
 	local scroll = New("ScrollingFrame", {
@@ -3053,6 +3107,7 @@ function Window:CreateFloat(name, o)
 	table.insert(Refreshers, function() if frame.Parent and frame.Visible then glass() end end)
 	local outline = Stroke("Stroke", 1)
 	outline.Parent = frame
+	New("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(196, 196, 208)), Parent = frame })
 	local visKey = "vis/float/" .. tostring(name)
 	local wKey = "w/float/" .. tostring(name)
 	local mulKey = "pm/float/" .. tostring(name)
@@ -3065,7 +3120,8 @@ function Window:CreateFloat(name, o)
 	table.insert(win.Floats, frame)
 
 	-- cabecera
-	local hh = touch and 40 or 36
+	local hasSub = type(o.Subtitle) == "string" and o.Subtitle ~= ""
+	local hh = (touch and 40 or 36) + (hasSub and 8 or 0)
 	-- cabecera: el fondo es mas alto que la cabecera y se recorta, asi solo las
 	-- esquinas de arriba quedan redondeadas y encajan con el panel
 	local header = New("Frame", {
@@ -3099,9 +3155,16 @@ function Window:CreateFloat(name, o)
 		lead = 24
 	end
 	local titleLbl = Label({
-		Text = tostring(name), Font = F_BOLD, TextSize = 13, Position = UDim2.fromOffset(lead, 1),
-		Size = UDim2.new(1, -lead - 64, 1, -1), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header,
+		Text = tostring(name), Font = F_BOLD, TextSize = 13, Position = UDim2.fromOffset(lead, hasSub and -7 or 1),
+		Size = UDim2.new(1, -lead - 90, 1, -1), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header,
 	})
+	if hasSub then
+		Label({
+			Text = o.Subtitle, Font = F_MED, TextSize = 10, Theme = { TextColor3 = "SubText" },
+			Position = UDim2.fromOffset(lead, 10), Size = UDim2.new(1, -lead - 90, 1, -1),
+			TextTruncate = Enum.TextTruncate.AtEnd, Parent = header,
+		})
+	end
 
 	local bs = touch and 26 or 22
 	local function headBtn(iconName, xOff, hoverKey)
@@ -3127,6 +3190,12 @@ function Window:CreateFloat(name, o)
 	end
 	local closeBtn = headBtn("x", -8, "Red")
 	local foldBtn, foldIc = headBtn("chevron-up", -8 - bs - 2)
+	local drag
+	local lockKey = "lock/float/" .. tostring(name)
+	local lockApi = LockButton(header, bs, 13, -8 - (bs + 2) * 2, win:_get(lockKey, false) == true, function(v)
+		if drag then drag.Locked = v end
+		win:_set(lockKey, v)
+	end)
 
 	-- cuerpo plegable
 	local bodyClip = New("Frame", { BackgroundTransparency = 1, LayoutOrder = 2, Parent = frame })
@@ -3253,9 +3322,12 @@ function Window:CreateFloat(name, o)
 	end
 
 	-- arrastre: el panel se levanta un poco mientras se mueve
-	local drag = Draggable(header, frame, win.Conns)
+	drag = Draggable(header, frame, win.Conns)
+	drag.Locked = lockApi.Get()
+	function panel:SetLocked(v) lockApi.Set(v) end
+	function panel:GetLocked() return lockApi.Get() end
 	table.insert(win.Conns, header.InputBegan:Connect(function(i)
-		if isPress(i) then Tween(outline, 0.15, { Color = Stux.Theme.Accent, Transparency = 0.2 }) end
+		if isPress(i) and not drag.Locked then Tween(outline, 0.15, { Color = Stux.Theme.Accent, Transparency = 0.2 }) end
 	end))
 	table.insert(win.Conns, header.InputEnded:Connect(function(i)
 		if not isPress(i) then return end
