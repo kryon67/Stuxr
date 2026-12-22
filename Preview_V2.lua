@@ -1,0 +1,38 @@
+-- Stux UI 2.0 - prueba del rediseno (carga la rama v2; no toca tus hubs)
+local Stux = loadstring(game:HttpGet("https://raw.githubusercontent.com/kryon67/Stuxr/v2/Stux.lua"))()
+
+local W = Stux:CreateWindow({ Title = "Stux Hub", Subtitle = "discord.gg/stuxhub", Icon = "zap", Folder = "StuxV2Preview", ConfigFile = "StuxV2Preview.json" })
+
+local Main = W:Tab({ Title = "Main", Icon = "house", Desc = "Everything you use most, in one place" })
+local S = Main:Section({ Title = "Movement" })
+S:Toggle({ Title = "Speed boost", Desc = "Run faster than everyone else", Icon = "gauge", Value = true })
+S:Slider({ Title = "Walk speed", Icon = "zap", Value = { Min = 16, Max = 200, Default = 92 } })
+S:Toggle({ Title = "Infinite jump", Icon = "arrow-up" })
+S:Dropdown({ Title = "Mode", Icon = "layers", Values = { "Normal", "Fast", "Safe" }, Value = "Normal" })
+S:Colorpicker({ Title = "ESP color", Icon = "palette" })
+S:Keybind({ Title = "Fly key", Icon = "keyboard", Value = "F" })
+S:Input({ Title = "Player name", Icon = "pencil" })
+S:Button({ Title = "Test notifications", Icon = "bell", Callback = function()
+	Stux:Notify({ Title = "Saved", Content = "Everything is up to date.", Type = "success" })
+	Stux:Notify({ Title = "Careful", Content = "Hover me and the timer stops.", Type = "warning" })
+	Stux:Notify({ Title = "Error", Content = "Something went wrong.", Type = "error" })
+end })
+W:Tab({ Title = "Player", Icon = "user", Desc = "Empty tab to try the sliding indicator" })
+W:Divider()
+W:BuildSettings()
+
+local P = W:CreateFloat("Auto Steal", { Icon = "sparkles", Width = 220 })
+P:CreateToggle({ Name = "Enabled", Default = true })
+P:CreateSlider({ Name = "Radius", Min = 0, Max = 50, Default = 18 })
+P:CreateChips({ Items = { { Name = "ESP", Default = true }, { Name = "Noclip" }, { Name = "Fly" }, { Name = "Aim", Default = true } } })
+P:CreateSelector({ Name = "Side", Options = { "Left", "Right" } })
+P:CreateButton({ Name = "Steal now", Style = "Primary", Icon = "zap" })
+P:CreateButton({ Name = "Rejoin" })
+local E = P:CreateExpand("Edit")
+for i = 1, 6 do E:CreateToggle({ Name = "Option " .. i }) end
+
+local L = W:CreateFloat("Players", { Icon = "users", Width = 230 })
+L:CreatePlayerList({ Commands = { { "J", "jail" }, { "R", "rocket" } } })
+L:CreateStepper({ Name = "Delay", Default = 5 })
+
+W:CreateStealBar({ Visible = true }):PlayDemo(2)

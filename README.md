@@ -100,6 +100,7 @@ bar:SetVisible(true); bar:SetState("active"); bar:SetProgress(0.5, 1.2); bar:Com
 
 Elementos: `CreateGroup`, `CreateExpand`, `CreateToggleExpand`, `CreateToggle`, `CreateSlider`, `CreateSelector`,
 `CreateButton`, `CreateLabel`, `CreateChips`, `CreateTextbox`, `CreateStepper`, `CreatePlayerList`.
+`CreateSlider` y `Slider` aceptan `Suffix = "%"` para mostrar la unidad junto al valor.
 Notificaciones: `Type = "info" | "success" | "warning" | "error"`, `Stux:SetNotifyPosition("TopRight")`.
 `Window:BuildSettings()` crea la pestaña de ajustes. Tecla por defecto: RightControl.
 
