@@ -1,4 +1,4 @@
--- Stux UI 2.0 - prueba del rediseno (carga la rama v2; no toca tus hubs)
+-- Stux UI 2.1 - prueba del rediseno (carga la rama v2; no toca tus hubs)
 local Stux = loadstring(game:HttpGet("https://raw.githubusercontent.com/kryon67/Stuxr/v2/Stux.lua"))()
 
 local W = Stux:CreateWindow({ Title = "Stux Hub", Subtitle = "discord.gg/stuxhub", Icon = "zap", Folder = "StuxV2Preview", ConfigFile = "StuxV2Preview.json" })
