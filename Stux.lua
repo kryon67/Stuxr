@@ -5,11 +5,11 @@
    ╚════██║   ██║   ██║   ██║ ██╔██╗
    ███████║   ██║   ╚██████╔╝██╔╝ ██╗
    ╚══════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝
-   Stux UI  ·  v2.1.0  ·  Roblox UI Library
+   Stux UI  ·  v2.1.1  ·  Roblox UI Library
 ]]
 
 local Stux = {
-	Version = "2.1.0",
+	Version = "2.1.1",
 	Options = {},
 	Themes = {},
 	Window = nil,
@@ -1996,10 +1996,12 @@ function Stux:CreateWindow(cfg)
 	local closeBtn = topBtn("x", -4, "Red")
 	local minBtn = topBtn("minus", -34)
 	local mainDrag
+	local mainGrip -- asa de tamano: solo existe para el usuario con el candado abierto
 	local mainLock = LockButton(capsule, 26, 14, -65, false, function(v)
 		if mainDrag then mainDrag.Locked = v end
+		if mainGrip then mainGrip.Visible = not v end
 		win:_set("lock/main", v)
-		Stux:Notify({ Title = v and "Window locked" or "Window unlocked", Content = v and "The window can't be moved." or "The window can be moved again.", Duration = 2 })
+		Stux:Notify({ Title = v and "Window locked" or "Window unlocked", Content = v and "The window can't be moved or resized." or "The window can be moved and resized again.", Duration = 2 })
 	end)
 	win.LockButton = mainLock
 
@@ -2093,13 +2095,14 @@ function Stux:CreateWindow(cfg)
 		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -3, 1, -3),
 		Size = UDim2.fromOffset(20, 20), ZIndex = 20, Parent = main,
 	})
+	mainGrip = grip
 	Icon(grip, "move-diagonal-2", "move-diagonal-2", 12, "SubText").ZIndex = 21
 	do
 		-- Arrastrar hacia dentro = toda la ventana mas pequena; hacia fuera = mas grande.
 		-- La esquina superior izquierda se queda fija y el grip sigue al dedo/cursor.
 		local resizing, startIn, s0, p0, sz0 = false
 		grip.InputBegan:Connect(function(i)
-			if isPress(i) then
+			if isPress(i) and not mainLock.Get() then
 				resizing, startIn, s0, p0 = true, i.Position, scale.Scale, root.Position
 				sz0 = Vector2.new(root.Size.X.Offset, root.Size.Y.Offset)
 			end
@@ -2338,6 +2341,7 @@ function Stux:CreateWindow(cfg)
 	-- el candado se lee aqui: antes se consultaba sin haber cargado la config y nunca se recordaba
 	mainLock.Set(win:_get("lock/main", false) == true, true)
 	mainDrag.Locked = mainLock.Get()
+	mainGrip.Visible = not mainLock.Get()
 	Stux:SetNotifyPosition(win:_get("notifypos", cfg.NotifyPosition or Stux.NotifyPos))
 	task.spawn(function()
 		while win.Alive do
@@ -3559,8 +3563,13 @@ function Window:CreateFloat(name, o)
 		Theme = { BackgroundColor3 = "Stroke" }, BackgroundTransparency = 0.3, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0),
 		Size = UDim2.new(1, 0, 0, 1), BorderSizePixel = 0, ZIndex = 2, Parent = header,
 	})
+	-- en paneles angostos se quita la insignia y se encogen los botones para que quepa el titulo
+	local tiny = width <= 150
+	local bs = tiny and 20 or (touch and 26 or 22)
 	local lead
-	if o.Icon then
+	if tiny then
+		lead = 12
+	elseif o.Icon and width >= 185 then
 		local badge = Tile(header, o.Icon, "layout-grid", 26, true)
 		badge.AnchorPoint = Vector2.new(0, 0.5)
 		badge.Position = UDim2.new(0, 9, 0.5, 0)
@@ -3573,18 +3582,17 @@ function Window:CreateFloat(name, o)
 		lead = 23
 	end
 	local titleLbl = Label({
-		Text = tostring(name), Font = F_BOLD, TextSize = 14, Position = UDim2.fromOffset(lead, hasSub and -8 or 0),
-		Size = UDim2.new(1, -lead - (touch and 26 or 22) * 3 - 14, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header,
+		Text = tostring(name), Font = F_BOLD, TextSize = width < 185 and 12 or 14, Position = UDim2.fromOffset(lead, hasSub and -8 or 0),
+		Size = UDim2.new(1, -lead - bs * 3 - 9, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd, TextWrapped = not hasSub, Parent = header,
 	})
 	if hasSub then
 		Label({
 			Text = o.Subtitle, Font = F_MED, TextSize = 11, Theme = { TextColor3 = "SubText" },
-			Position = UDim2.fromOffset(lead, 9), Size = UDim2.new(1, -lead - (touch and 26 or 22) * 3 - 14, 1, 0),
+			Position = UDim2.fromOffset(lead, 9), Size = UDim2.new(1, -lead - bs * 3 - 9, 1, 0),
 			TextTruncate = Enum.TextTruncate.AtEnd, Parent = header,
 		})
 	end
 
-	local bs = touch and 26 or 22
 	local function headBtn(iconName, xOff, hoverKey)
 		local b = New("TextButton", {
 			Text = "", AutoButtonColor = false, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 1,
@@ -3608,10 +3616,11 @@ function Window:CreateFloat(name, o)
 	end
 	local closeBtn = headBtn("x", -7, "Red")
 	local foldBtn, foldIc = headBtn("chevron-up", -7 - bs)
-	local drag
+	local drag, floatGrip
 	local lockKey = "lock/float/" .. tostring(name)
 	local lockApi = LockButton(header, bs, 13, -7 - bs * 2, win:_get(lockKey, false) == true, function(v)
 		if drag then drag.Locked = v end
+		if floatGrip then floatGrip.Visible = not v end
 		win:_set(lockKey, v)
 	end)
 
@@ -3633,6 +3642,8 @@ function Window:CreateFloat(name, o)
 		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -4, 1, -4),
 		Size = UDim2.fromOffset(18, 18), ZIndex = 20, Parent = bodyClip,
 	})
+	floatGrip = grip
+	grip.Visible = not lockApi.Get()
 	local gIcon = Icon(grip, "move-diagonal-2", "move-diagonal-2", 12, "SubText")
 	gIcon.ZIndex = 21
 	grip.MouseEnter:Connect(function() Tween(gIcon, 0.15, { ImageColor3 = Stux.Theme.Accent }) end)
@@ -3720,7 +3731,7 @@ function Window:CreateFloat(name, o)
 	do
 		local resizing, startIn, s0, w0, h0 = false
 		grip.InputBegan:Connect(function(i)
-			if isPress(i) then
+			if isPress(i) and not lockApi.Get() then
 				resizing, startIn, s0 = true, i.Position, scale.Scale
 				w0, h0 = math.max(frame.AbsoluteSize.X, 1), math.max(frame.AbsoluteSize.Y, 1)
 			end
