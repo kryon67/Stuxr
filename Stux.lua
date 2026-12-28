@@ -9,7 +9,7 @@
 ]]
 
 local Stux = {
-	Version = "2.1.1",
+	Version = "2.2.0",
 	Options = {},
 	Themes = {},
 	Window = nil,
@@ -1706,9 +1706,105 @@ function Elements:Dropdown(cfg)
 	return obj
 end
 
+---------------------------------- Control (gamepad)
+-- Un atajo es "ButtonY" (un boton) o "ButtonL1+ButtonY" (LB / L1 apretado + otro boton)
+local Gamepad = { Busy = 0 }
+do
+	local NAMES = {
+		ButtonA = "A", ButtonB = "B", ButtonX = "X", ButtonY = "Y", ButtonL1 = "LB", ButtonR1 = "RB", ButtonL2 = "LT",
+		ButtonR2 = "RT", ButtonL3 = "LS", ButtonR3 = "RS", ButtonSelect = "Select",
+		DPadUp = "Up", DPadDown = "Down", DPadLeft = "Left", DPadRight = "Right",
+	}
+	local PLAYSTATION = {
+		ButtonA = "Cross", ButtonB = "Circle", ButtonX = "Square", ButtonY = "Triangle", ButtonL1 = "L1", ButtonR1 = "R1",
+		ButtonL2 = "L2", ButtonR2 = "R2", ButtonL3 = "L3", ButtonR3 = "R3", ButtonSelect = "Share",
+	}
+
+	function Gamepad.Valid(bind)
+		bind = tostring(bind or "None")
+		local main = bind:match("^ButtonL1%+(%w+)$") or bind
+		return NAMES[main] ~= nil and main ~= "ButtonL1" and bind or "None"
+	end
+
+	function Gamepad.Label(bind)
+		if bind == "None" then return "None" end
+		local ok, a = pcall(function() return UIS:GetStringForKeyCode(Enum.KeyCode.ButtonA) end)
+		local ps = ok and a == "ButtonCross"
+		return (bind:gsub("%w+", function(n) return ps and PLAYSTATION[n] or NAMES[n] or n end):gsub("%+", " + "))
+	end
+
+	-- atajo que se acaba de apretar; nil si no es un boton del control (LB solo espera al segundo boton)
+	function Gamepad.Read(i)
+		if not i.UserInputType.Name:find("^Gamepad") then return nil end
+		local n = i.KeyCode.Name
+		if not NAMES[n] or n == "ButtonL1" then return nil end
+		if UIS:IsGamepadButtonDown(i.UserInputType, Enum.KeyCode.ButtonL1) then return "ButtonL1+" .. n end
+		return n
+	end
+
+	-- el juego marca casi todos los botones como "procesados", por eso aqui no se usa gpe
+	function Gamepad.Free()
+		return Gamepad.Busy == 0 and not UIS:GetFocusedTextBox()
+	end
+
+	-- mientras se asigna un boton, ningun atajo se activa
+	function Gamepad.Hold() Gamepad.Busy = Gamepad.Busy + 1 end
+	function Gamepad.Release() task.delay(0.15, function() Gamepad.Busy = math.max(Gamepad.Busy - 1, 0) end) end
+end
+
+local function PadKeybind(self, cfg)
+	local bind = Gamepad.Valid(cfg.Value or cfg.Default)
+	local obj, card, _, right = Card(self, cfg, 90)
+	local btn = New("TextButton", {
+		Text = Gamepad.Label(bind), Font = F_BOLD, TextSize = 13, AutoButtonColor = false,
+		Theme = { BackgroundColor3 = "Field", TextColor3 = "Text" },
+		Size = UDim2.new(0, 0, 0, 28), AutomaticSize = Enum.AutomaticSize.X,
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Parent = right,
+	}, { Corner(8), Pad(0, 0, 12, 12) })
+	local listening, listenId, quiet = false, 0, 0
+	local function stop()
+		if not listening then return end
+		listening = false
+		quiet = os.clock() + 0.4
+		btn.Text = Gamepad.Label(bind)
+		Gamepad.Release()
+	end
+	function obj:Set(b, silent)
+		bind = Gamepad.Valid(b)
+		obj.Value = bind
+		btn.Text = Gamepad.Label(bind)
+		if not silent and cfg.ChangedCallback then safeCall(cfg.ChangedCallback, bind) end
+	end
+	function obj:Get() return bind end
+	btn.MouseButton1Click:Connect(function()
+		if obj.Locked or os.clock() < quiet then return end
+		if listening then stop() obj:Set("None") return end
+		listening = true
+		listenId = listenId + 1
+		local id = listenId
+		Gamepad.Hold()
+		btn.Text = "Press a button..."
+		task.delay(8, function() if listenId == id then stop() end end)
+	end)
+	table.insert(self.Window.Conns, UIS.InputBegan:Connect(function(i)
+		local pressed = Gamepad.Read(i)
+		if not pressed then return end
+		if listening then
+			stop()
+			obj:Set(pressed)
+		elseif cfg.Callback and pressed == bind and Gamepad.Free() then
+			safeCall(cfg.Callback, bind)
+		end
+	end))
+	obj.Value = bind
+	register(cfg, obj, "Keybind", self)
+	return obj
+end
+
 ---------------------------------- Keybind
 function Elements:Keybind(cfg)
 	cfg = cfg or {}
+	if cfg.Pad then return PadKeybind(self, cfg) end
 	local key = cfg.Value or cfg.Default or "None"
 	if typeof(key) == "EnumItem" then key = key.Name end
 	local obj, card, _, right = Card(self, cfg, 90)
@@ -2204,6 +2300,23 @@ function Stux:CreateWindow(cfg)
 		if typeof(k) == "string" then k = Enum.KeyCode[k] end
 		if i.KeyCode == k then win:Toggle() end
 	end))
+	win.TogglePad = Gamepad.Valid(cfg.TogglePad or "ButtonL1+ButtonSelect")
+	win._padBinds = {}
+	table.insert(win.Conns, UIS.InputBegan:Connect(function(i)
+		local pressed = Gamepad.Read(i)
+		if pressed and pressed == win.TogglePad and Gamepad.Free() then win:Toggle() end
+	end))
+	-- la pastilla del control solo sale si hay uno; al conectarlo los nombres pueden cambiar (Xbox / PlayStation)
+	local function padSeen(on)
+		win._padSeen = on
+		for o in pairs(win._padBinds) do o:RefreshKeys() end
+	end
+	win._padSeen = UIS.GamepadEnabled == true
+	table.insert(win.Conns, UIS.GamepadConnected:Connect(function() padSeen(true) end))
+	table.insert(win.Conns, UIS.GamepadDisconnected:Connect(function() padSeen(UIS.GamepadEnabled == true) end))
+	table.insert(win.Conns, UIS.InputBegan:Connect(function(i)
+		if not win._padSeen and i.UserInputType.Name:find("^Gamepad") then padSeen(true) end
+	end))
 
 	-- Búsqueda -----------------------------------------------------------
 	if searchBox then
@@ -2664,6 +2777,10 @@ function Window:SettingsTab(cfg)
 		Title = "Tecla para mostrar/ocultar", Value = typeof(win.ToggleKey) == "EnumItem" and win.ToggleKey.Name or win.ToggleKey,
 		ChangedCallback = function(k) if k ~= "None" then win.ToggleKey = Enum.KeyCode[k] end end,
 	})
+	ui:Keybind({
+		Title = "Boton del control para mostrar/ocultar", Pad = true, Value = win.TogglePad,
+		ChangedCallback = function(b) win.TogglePad = b end,
+	})
 	ui:Slider({
 		Title = "Escala", Value = { Min = 30, Max = 130, Default = math.floor(win.BaseScale * 100) }, Step = 5,
 		Callback = function(v)
@@ -2791,38 +2908,134 @@ function Elements:Button(cfg)
 	function obj:Destroy() btn:Destroy() end
 	function obj:Lock() obj.Locked = true end
 	function obj:Unlock() obj.Locked = false end
+	local skipClick -- true si ese toque era para asignar un boton del control
 	btn.MouseButton1Click:Connect(function()
-		if obj.Locked then return end
+		if obj.Locked or (skipClick and skipClick()) then return end
 		safeCall(cfg.Callback)
 	end)
 
-	-- Keybind editable (solo botones de los paneles flotantes): click derecho (no en telefono)
+	-- Atajo editable (solo botones de los paneles flotantes): click derecho = tecla (no en telefono),
+	-- iconito del control a la derecha = boton del control
 	local win, panel = self.Window, nil
 	for _, pn in ipairs(win.FloatPanels or {}) do
 		if pn.Tab == self.Tab then panel = pn break end
 	end
-	if panel and not TOUCH_UI then
+	if panel then
 		local bindKey = "bind/" .. tostring(panel.Name) .. "/" .. tostring(cfg.Title)
 		local bound = tostring(win:_get(bindKey, "None"))
 		if bound ~= "None" and not Enum.KeyCode[bound] then bound = "None" end
+		if TOUCH_UI then bound = "None" end
 		local listening, listenId = false, 0
+		local padKey = "pad/" .. tostring(panel.Name) .. "/" .. tostring(cfg.Title)
+		local padBound = Gamepad.Valid(win:_get(padKey, "None"))
+		local padListening, padId, quiet, showPad = false, 0, 0, nil
 		local keyLbl = Label({
 			Text = "", Font = F_BOLD, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Center,
 			Theme = { TextColor3 = primary and "OnAccent" or "SubText" }, Size = UDim2.new(0, 0, 1, 0),
 			AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 3, Visible = false, Parent = center,
 		})
 		local function show()
-			if listening then
+			lbl.Visible = not padListening
+			if ic then ic.Visible = not padListening end
+			if padListening then
+				keyLbl.Text = "Press a button..."
+			elseif listening then
 				keyLbl.Text = "[ press a key ]"
-				keyLbl.Visible = true
-			elseif bound ~= "None" then
-				keyLbl.Text = "[" .. bound .. "]"
-				keyLbl.Visible = true
 			else
-				keyLbl.Visible = false
+				local t = {}
+				if bound ~= "None" then t[1] = "[" .. bound .. "]" end
+				keyLbl.Text = t[1] or ""
 			end
+			keyLbl.Visible = keyLbl.Text ~= ""
+			if showPad then showPad() end
+		end
+
+		-- control: pastilla a la derecha (solo si hay un control conectado)
+		local pill = New("TextButton", {
+			Name = "PadBind", Text = "", Font = F_BOLD, TextSize = 10, AutoButtonColor = false, Visible = false, ZIndex = 6,
+			Theme = { BackgroundColor3 = "Field", TextColor3 = "Text" },
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0), Size = UDim2.new(0, 30, 1, -8), Parent = btn,
+		}, { Corner(7) })
+		local padIcon = Icon(pill, "gamepad-2", "gamepad", 15, "SubText")
+		padIcon.ZIndex = 7
+		function showPad()
+			local on = win._padSeen == true
+			local t = ""
+			if padListening then
+				t = padBound ~= "None" and "Clear" or "Cancel"
+			elseif padBound ~= "None" then
+				t = Gamepad.Label(padBound):gsub(" ", "")
+			end
+			local w = t == "" and 30 or #t * 6 + 12
+			pill.Visible = on
+			pill.Text = t
+			padIcon.Visible = t == ""
+			pill.Size = UDim2.new(0, w, 1, -8)
+			center.Position = UDim2.new(0.5, on and -math.floor(w / 2) or 0, 0.5, 0)
+			-- el nombre se achica si el panel es angosto, para no pegarse con la pastilla
+			local wide = btn.AbsoluteSize.X / math.max(btn.AbsoluteSize.Y / (TOUCH_UI and 36 or 32), 0.01)
+			local room = wide - w - 20 - (ic and 20 or 0) - (keyLbl.Visible and #keyLbl.Text * 6 + 6 or 0)
+			lbl.TextSize = (not on or wide < 1) and 13 or math.clamp(math.floor(13 * room / (math.max(#lbl.Text, 1) * 8.2)), 8, 13)
 		end
 		show()
+		local function stopPad()
+			if not padListening then return end
+			padListening = false
+			quiet = os.clock() + 0.4
+			Gamepad.Release()
+			show()
+		end
+		function obj:SetPad(b, silent)
+			b = Gamepad.Valid(b)
+			stopPad()
+			if b ~= "None" then
+				if win.TogglePad == b and not silent then
+					Stux:Notify({ Title = "Controller", Content = Gamepad.Label(b) .. " already opens the hub, use another one" })
+					return
+				end
+				-- un boton del control sirve para una sola funcion
+				for o in pairs(win._padBinds) do
+					if o ~= obj and o:GetPad() == b then o:SetPad("None", silent) end
+				end
+			end
+			padBound = b
+			show()
+			if not silent then win:_set(padKey, b) end
+		end
+		function obj:GetPad() return padBound end
+		function obj:RefreshKeys() show() end
+		win._padBinds[obj] = true
+		btn.Destroying:Connect(function() stopPad() win._padBinds[obj] = nil end)
+
+		btn:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() showPad() end)
+		pill.MouseButton1Click:Connect(function()
+			if obj.Locked or os.clock() < quiet then return end
+			if padListening then obj:SetPad("None") return end -- "Clear" / "Cancel"
+			padListening = true
+			padId = padId + 1
+			local id = padId
+			Gamepad.Hold()
+			show()
+			task.delay(8, function() if padId == id then stopPad() end end)
+		end)
+		function skipClick()
+			if padListening then stopPad() return true end
+			return os.clock() < quiet
+		end
+		table.insert(win.Conns, UIS.InputBegan:Connect(function(i)
+			local pressed = Gamepad.Read(i)
+			if not pressed or not btn.Parent then return end
+			if padListening then
+				obj:SetPad(pressed == padBound and "None" or pressed) -- el mismo otra vez = quitarlo
+			elseif pressed == padBound and not obj.Locked and Gamepad.Free() then
+				-- se ve en el boton que el control lo activo
+				Tween(scale, 0.06, { Scale = 0.93 })
+				task.delay(0.08, release)
+				safeCall(cfg.Callback)
+			end
+		end))
+
+		-- teclado
 		function obj:SetKey(k, silent)
 			bound = typeof(k) == "EnumItem" and k.Name or tostring(k or "None")
 			if bound ~= "None" and not Enum.KeyCode[bound] then bound = "None" end
@@ -2839,7 +3052,7 @@ function Elements:Button(cfg)
 			show()
 			task.delay(8, function() if listening and listenId == id then listening = false show() end end)
 		end
-		btn.MouseButton2Click:Connect(startListening)
+		if not TOUCH_UI then btn.MouseButton2Click:Connect(startListening) end
 		table.insert(win.Conns, UIS.InputBegan:Connect(function(i, gpe)
 			if i.UserInputType ~= Enum.UserInputType.Keyboard then return end
 			if listening then
@@ -4182,6 +4395,8 @@ function Window:_restore()
 	if ps then self.PanelScale = math.clamp(ps, 0.5, 1.5) end
 	local tk = self:_get("togglekey", nil)
 	if tk and Enum.KeyCode[tk] then self.ToggleKey = Enum.KeyCode[tk] end
+	local tp = self:_get("togglepad", nil)
+	if tp then self.TogglePad = Gamepad.Valid(tp) end
 end
 
 function Window:SetVisible(v)
@@ -4441,6 +4656,17 @@ function Window:BuildSettings(cfg)
 		ChangedCallback = function(k)
 			if win._building then return end
 			if k ~= "None" and Enum.KeyCode[k] then win.ToggleKey = Enum.KeyCode[k]; win:_set("togglekey", k) end
+		end,
+	})
+	ui:Keybind({
+		Title = "Controller toggle", Pad = true, Value = win.TogglePad,
+		ChangedCallback = function(b)
+			if win._building then return end
+			win.TogglePad = b
+			win:_set("togglepad", b)
+			for o in pairs(win._padBinds) do
+				if b ~= "None" and o:GetPad() == b then o:SetPad("None") end
+			end
 		end,
 	})
 
